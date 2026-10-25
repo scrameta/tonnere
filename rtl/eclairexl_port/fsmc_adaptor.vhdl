@@ -503,7 +503,7 @@ begin
       LEGACY_FPGA_ADDRESS(22 downto 19) <= "0111";
     when "111111" =>
       case FPGA_ADDRESS(18 downto 16) is
-      when "000" =>
+      when "000"|"001" =>
         -- Atari window
       when "110" =>
         DMA_SELECT <= '0';
