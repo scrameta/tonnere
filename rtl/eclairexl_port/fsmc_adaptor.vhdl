@@ -71,10 +71,10 @@ entity fsmc_adaptor is
     POT_RESET               : in    std_logic;
 
     -- Audio ADC
-    AUDIO_ADC0              : out   signed(11 downto 0);
-    AUDIO_ADC1              : out   signed(11 downto 0);
-    AUDIO_ADC2              : out   signed(11 downto 0);
-    AUDIO_ADC3              : out   signed(11 downto 0);
+    AUDIO_ADC0              : out   signed(15 downto 0);
+    AUDIO_ADC1              : out   signed(15 downto 0);
+    AUDIO_ADC2              : out   signed(15 downto 0);
+    AUDIO_ADC3              : out   signed(15 downto 0);
 
     -- Freezer/debug control
     FREEZE_ADDR             : out   std_logic_vector(15 downto 0);
@@ -850,9 +850,9 @@ decode_addr : entity work.complete_address_decoder
   DMA_8BIT_WIDTH   <= DMA_8BIT_WIDTH_REG;
   DMA_READ_ENABLE  <= DMA_READ_ENABLE_REG;
 
-  AUDIO_ADC0       <= AUDIO_ADC0_REG;
-  AUDIO_ADC1       <= AUDIO_ADC1_REG;
-  AUDIO_ADC2       <= AUDIO_ADC2_REG;
-  AUDIO_ADC3       <= AUDIO_ADC3_REG;
+  AUDIO_ADC0       <= AUDIO_ADC0_REG&"0000";
+  AUDIO_ADC1       <= AUDIO_ADC1_REG&"0000";
+  AUDIO_ADC2       <= AUDIO_ADC2_REG&"0000";
+  AUDIO_ADC3       <= AUDIO_ADC3_REG&"0000";
 
 end vhdl;
