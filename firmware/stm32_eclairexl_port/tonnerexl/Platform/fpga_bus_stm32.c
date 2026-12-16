@@ -125,18 +125,37 @@ void fpga_freeze_data_ctrl(uint8_t data, int rd_, int wr_, int match) {
     fpga_reg_write(REG_FREEZE_DATA_CTRL, v);
 }
 
+/* ---- Atari window block copy ------------------------------------------
+ * Byte cycles only, in both directions. The Atari is an 8-bit machine.
+ *
+ * Writes: a byte cycle becomes one 8-bit core write with the lane taken from
+ * ACTION_ADDR_L, so it touches exactly one Atari address. A halfword write would
+ * land on two addresses at once, and half of the window is write-only custom-chip
+ * registers — a halfword write to $001A would also hit $001B.
+ *
+ * Reads: the core answers every access in MEMORY_DATA(7 downto 0) and the RTL
+ * repeats that byte onto both lanes (fsmc_adaptor.vhdl), so a byte read is valid
+ * at any parity. A halfword read is NOT two Atari bytes: its high half is the
+ * custom-chip write cache at best, all-ones / last-bus elsewhere.
+ *
+ * The RTL does not reject halfword accesses to this window, so this file is the
+ * enforcement point — never reintroduce a uint16_t view of it (contract §8).
+ * Cost: 32 K byte cycles for a full freeze (~5 ms) and 40 for a menu line, both
+ * dwarfed by FileX and the log. */
+static void atari_copy_to(uint32_t off, const uint8_t *buf, size_t len) {
+    volatile uint8_t *b = FPGA_ATARI_ADDR8;
+    for (size_t i = 0; i < len; i++) b[off + i] = buf[i];
+}
+static void atari_copy_from(uint32_t off, uint8_t *buf, size_t len) {
+    volatile const uint8_t *b = FPGA_ATARI_ADDR8;
+    for (size_t i = 0; i < len; i++) buf[i] = b[off + i];
+}
+
 fpga_status_t fpga_atari_write(uint32_t off, const void *src, size_t len) {
     if (off > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - off) return FPGA_ERR_RANGE;
     const uint8_t *s = (const uint8_t *)src;
     lock();
-    volatile uint16_t *base = FPGA_ATARI_ADDR;
-    size_t i = 0;
-    for (; i + 1 < len; i += 2)
-        base[(off + i) >> 1] = (uint16_t)(s[i] | ((uint16_t)s[i+1] << 8));
-    if (i < len) { /* odd trailing byte */
-        volatile uint16_t *p = &base[(off + i) >> 1];
-        *p = (uint16_t)((*p & 0xff00u) | s[i]);
-    }
+    atari_copy_to(off, s, len);
     unlock();
     return FPGA_OK;
 }
@@ -144,11 +163,42 @@ fpga_status_t fpga_atari_read(uint32_t off, void *dst, size_t len) {
     if (off > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - off) return FPGA_ERR_RANGE;
     uint8_t *d = (uint8_t *)dst;
     lock();
-    volatile uint16_t *base = FPGA_ATARI_ADDR;
-    size_t i = 0;
-    for (; i + 1 < len; i += 2) { uint16_t w = base[(off + i) >> 1]; d[i]=(uint8_t)w; d[i+1]=(uint8_t)(w>>8); }
-    if (i < len) { uint16_t w = base[(off + i) >> 1]; d[i]=(uint8_t)w; }
+    atari_copy_from(off, d, len);
     unlock();
+    return FPGA_OK;
+}
+
+fpga_status_t fpga_atari_write8(uint32_t addr, uint8_t value) {
+    if (addr >= FPGA_WIN_ATARI_BYTES) return FPGA_ERR_RANGE;
+    FPGA_ATARI_ADDR8[addr] = value;
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_read8(uint32_t addr, uint8_t *out) {
+    if (addr >= FPGA_WIN_ATARI_BYTES || !out) return FPGA_ERR_RANGE;
+    *out = FPGA_ATARI_ADDR8[addr];
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_fill8(uint32_t addr, uint8_t value, size_t len) {
+    if (addr > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - addr) return FPGA_ERR_RANGE;
+    lock();
+    volatile uint8_t *p = FPGA_ATARI_ADDR8 + addr;
+    for (size_t i = 0; i < len; i++) p[i] = value;
+    unlock();
+    return FPGA_OK;
+}
+
+/* Mirror slot 001 is read-only and needs no lock: a single byte read is one
+ * bus cycle and there is no read-modify-write to interleave. */
+fpga_status_t fpga_atari_mirror_read8(uint32_t addr, uint8_t *out) {
+    if (addr >= FPGA_WIN_ATARI_BYTES || !out) return FPGA_ERR_RANGE;
+    *out = FPGA_ATARI_MIRROR_ADDR8[addr];
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_mirror_read(uint32_t addr, void *dst, size_t len) {
+    if (addr > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - addr) return FPGA_ERR_RANGE;
+    uint8_t *d = (uint8_t *)dst;
+    volatile const uint8_t *p = FPGA_ATARI_MIRROR_ADDR8 + addr;
+    for (size_t i = 0; i < len; i++) d[i] = p[i];
     return FPGA_OK;
 }
 
@@ -177,8 +227,6 @@ int fpga_sio_putc(uint8_t c) {
 void fpga_sio_set_divisor(uint8_t d) { uwr(SIO_DIVISOR, d); }
 uint16_t fpga_sio_framing_errors(void) { return urd(SIO_FRAMING_ERR) & 0x3u; }
 
-#endif /* FPGA_BUS_STM32 */
-
 /* ---- RAM apertures ---- */
 /* Extension registers are write-only on the FPGA, so shadow them here to answer
  * the get/phys_base queries without reading back bus floats. */
@@ -194,3 +242,70 @@ uint8_t fpga_aperture_get_ext(int aperture) {
 uint32_t fpga_aperture_phys_base(int aperture) {
     return ((uint32_t)fpga_aperture_get_ext(aperture)) << 22;
 }
+
+/* Bank the window so offset 0 sits on phys_word, and return the window byte
+ * offset of phys_word. The low 22 bits of the physical word address are the
+ * window word offset (contract §2.2: phys = EXT[7:0] & FSMC_A21..A0). */
+uint32_t fpga_aperture_seek(int aperture, uint32_t phys_word) {
+    int i = (aperture == 2) ? 1 : 0;
+    uint32_t limit_words = (i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES) / 2u;
+    uint32_t off_word = phys_word & 0x3FFFFFu;
+    fpga_aperture_set_ext(aperture, (uint8_t)(phys_word >> 22));
+    if (off_word >= limit_words) return 0xFFFFFFFFu;
+    return off_word * 2u;
+}
+
+/* Re-assert the extension inside the lock, then stream. The re-assert costs one
+ * halfword write per call and buys two things: a data call is correct on its
+ * own, and a set_ext()+data pair cannot be re-banked by another thread in
+ * between. */
+static fpga_status_t ap_access(int aperture, uint32_t off, uint8_t *buf,
+                               size_t len, int to_fpga) {
+    int i = (aperture == 2) ? 1 : 0;
+    uint32_t limit = i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES;
+    if (off > limit || len > limit - off) return FPGA_ERR_RANGE;
+    volatile uint8_t  *b = i ? FPGA_APERTURE2_ADDR8  : FPGA_APERTURE1_ADDR8;
+    volatile uint16_t *w = i ? FPGA_APERTURE2_ADDR   : FPGA_APERTURE1_ADDR;
+    lock();
+    wr(i ? REG_APERTURE2_EXT : REG_APERTURE1_EXT, s_aperture_ext[i]);
+    while (len && (off & 1u)) {
+        if (to_fpga) b[off] = *buf; else *buf = b[off];
+        off++; buf++; len--;
+    }
+    while (len >= 2) {
+        if (to_fpga) w[off >> 1] = (uint16_t)(buf[0] | ((uint16_t)buf[1] << 8));
+        else { uint16_t v = w[off >> 1]; buf[0] = (uint8_t)v; buf[1] = (uint8_t)(v >> 8); }
+        off += 2; buf += 2; len -= 2;
+    }
+    if (len) { if (to_fpga) b[off] = *buf; else *buf = b[off]; }
+    unlock();
+    return FPGA_OK;
+}
+
+fpga_status_t fpga_aperture_write(int aperture, uint32_t off, const void *src, size_t len) {
+    return ap_access(aperture, off, (uint8_t *)src, len, 1);
+}
+fpga_status_t fpga_aperture_read(int aperture, uint32_t off, void *dst, size_t len) {
+    return ap_access(aperture, off, (uint8_t *)dst, len, 0);
+}
+fpga_status_t fpga_aperture_write8(int aperture, uint32_t off, uint8_t value) {
+    return ap_access(aperture, off, &value, 1, 1);
+}
+fpga_status_t fpga_aperture_read8(int aperture, uint32_t off, uint8_t *out) {
+    if (!out) return FPGA_ERR_RANGE;
+    return ap_access(aperture, off, out, 1, 0);
+}
+fpga_status_t fpga_aperture_fill8(int aperture, uint32_t off, uint8_t value, size_t len) {
+    int i = (aperture == 2) ? 1 : 0;
+    uint32_t limit = i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES;
+    if (off > limit || len > limit - off) return FPGA_ERR_RANGE;
+    volatile uint8_t *b = i ? FPGA_APERTURE2_ADDR8 : FPGA_APERTURE1_ADDR8;
+    lock();
+    wr(i ? REG_APERTURE2_EXT : REG_APERTURE1_EXT, s_aperture_ext[i]);
+    for (size_t n = 0; n < len; n++) b[off + n] = value;
+    unlock();
+    return FPGA_OK;
+}
+
+#endif /* FPGA_BUS_STM32 */
+

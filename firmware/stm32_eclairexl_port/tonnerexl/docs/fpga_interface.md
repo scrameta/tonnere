@@ -1,11 +1,29 @@
 # TonnereXL — STM32 ↔ FPGA interface contract
 
-**Status:** DRAFT v0.7 · **Owner:** firmware (STM32 side) · **Consumer:** FSMC adaptor RTL (FPGA side)
+**Status:** DRAFT v0.8 · **Owner:** firmware (STM32 side) · **Consumer:** FSMC adaptor RTL (FPGA side)
 
 Authoritative contract between the STM32F407 firmware and the FPGA FSMC adaptor.
 The firmware `fpga_bus` HAL implements exactly what is written here; the RTL must
 match it. To change a field, change *this document first*, bump the version, then
 both sides. **TODO(mark)** marks values the RTL/board decides.
+
+## Changes v0.7 → v0.8 (Atari window is byte-access only, both directions)
+
+- The Atari memory window has **no 16-bit cycle in either direction**. It always
+  had none for writes in spirit; now reads are defined the same way. Reason is
+  the core: every read is answered in `MEMORY_DATA(7 downto 0)`, so a halfword
+  read had no defined high half (§8).
+- The RTL answers an 8-bit read by **repeating the byte onto both byte lanes**,
+  so a byte read is valid at any address parity. Before this, an odd-parity byte
+  read sampled lane `D[15:8]` and got the write cache.
+- 8-bit writes keep taking their lane from `ACTION_ADDR_L`; the capture stage now
+  duplicates the driven lane so the write side no longer assumes the payload sits
+  in `D(7 downto 0)`.
+- Fixed-region slot `001` is decoded as the **read-only custom-chip write mirror**
+  (upper half of the core's answer); §2.3 and §8.
+- The RTL does **not** reject a halfword access to this window. Enforcement is
+  firmware-side: `fpga_bus_map.h` provides no `uint16_t` view of the window and
+  `fpga_bus_stm32.c` copies byte-by-byte.
 
 ## Changes v0.6 → v0.7 (paddle ADC stream: interleaved dummy rank, 16 registers)
 
@@ -201,6 +219,7 @@ words wide (`A15..A0`). Physical addresses in the linear FPGA space:
 | A18:A16 | Slot | Phys word | Within-slot | Size |
 | --- | --- | --- | --- | --- |
 | `000` | Atari 64 KB window (§8) | `0x3F00_0000` | A14:A0 | 32K words / 64 KB |
+| `001` | Atari write mirror (§8, read-only) | `0x3F01_0000` | A14:A0 | 32K words / 64 KB |
 | `110` | SIO handler (§7) | `0x3F06_0000` | A2:A0 | 6 words |
 | `111` | Register file (§3–§6) | `0x3F07_0000` | A5:A0 | 43 words |
 | others | reserved (NO_SELECT) | | — | — |
@@ -621,8 +640,39 @@ is notified of a new SIO command frame rather than polling.
 ## 8. Atari memory window
 
 64 KB live Atari address space, direct FSMC region (`0x6001_0000`), indexed as
-16-bit cells via `fpga_atari_read/write` (bounds-checked). Used for ROM/cart load,
-save-state, and RAM clear (write zeroes) for cold start. No DMA descriptor engine.
+**bytes** via `fpga_atari_read/write/fill8` (bounds-checked). Used for ROM/cart
+load, save-state, and RAM clear (write zeroes) for cold start. No DMA descriptor
+engine.
+
+### 8.1 Byte access only — both directions
+
+The Atari is an 8-bit machine and the window says so.
+
+**Writes.** One byte cycle becomes one 8-bit core write, lane taken from
+`ACTION_ADDR_L`, touching exactly one Atari address. A halfword write would land
+on two Atari addresses at once, and much of the window is write-only custom-chip
+registers. There is no read-modify-write anywhere on this path.
+
+**Reads.** The core answers *every* access with the byte in `MEMORY_DATA(7 downto
+0)`; the RTL repeats it onto both lanes, so `*(volatile uint8_t *)(win + a)`
+returns the byte at Atari address `a` **at any parity**. A halfword read is *not*
+two Atari bytes: its upper half is the custom-chip write cache at best, and
+all-ones / last-bus elsewhere. There is no 16-bit read of this window.
+
+**Enforcement.** The RTL does not reject halfword accesses here. `fpga_bus_map.h`
+deliberately provides no `uint16_t` view and `fpga_bus_stm32.c` copies
+byte-by-byte; do not reintroduce either.
+
+### 8.2 Slot 001 — custom-chip write mirror (read-only)
+
+Slot `001` (`0x6003_0000`, `FPGA_WIN_ATARI_MIRROR`) is indexed exactly like the
+Atari window and returns the **upper half** of the core's answer instead of the
+lower one. For the custom-chip ranges that is the GTIA/POKEY/ANTIC register the
+STM32 last wrote, so firmware can read back a freeze header without strobing a
+device that has side effects. Slot `000` remains the only live view: the current
+RTL keeps `DMA_SELECT` asserted for slot `001`, so a write there is forwarded to
+the core's mirrored bank rather than refused. Firmware treats it as read-only
+(`fpga_atari_mirror_read*` only).
 
 ## 9. Identity / version
 
