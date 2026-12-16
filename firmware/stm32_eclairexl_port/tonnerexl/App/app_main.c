@@ -139,6 +139,7 @@ UINT app_main(const app_config_t *cfg) {
     }*/
 
     simplefile_init_lock();
+    simplefile_init_filex();    /* once-per-boot FileX init, guarded (see header) */
 
     /* Clear stale pendings first: if the FPGA kept state across an STM32-only
      * reset, an old pending would hold the (active-low) line asserted and no

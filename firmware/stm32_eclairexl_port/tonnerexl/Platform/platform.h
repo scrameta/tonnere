@@ -62,6 +62,15 @@ int platform_video_supported(platform_video_standard_t standard,
  * Board: UART/ITM. Host: stdout. */
 void platform_log_putc(char c);
 
+/* Removable-media hardware adapter (see App/sd_media.h). The lifecycle state
+ * machine is shared product code; this is how it gets its hands on a real card:
+ *   Board: SDIO socket, PC13 card detect, PD3 write protect.
+ *   Host:  RAM disk image with presence / write-protect / failure knobs.
+ * Returning NULL means "this target has no removable media" and the service
+ * stays inert. Called once during thread creation. */
+struct sd_media_hw;
+const struct sd_media_hw *platform_sd_media_hw(void);
+
 #ifdef __cplusplus
 }
 #endif

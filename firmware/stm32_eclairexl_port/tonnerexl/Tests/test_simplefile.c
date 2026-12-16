@@ -20,8 +20,7 @@ static UCHAR   *ram_disk;
 #define DISK_BYTES (256*1024)
 
 static void mount_fresh(void) {
-    static int fx_inited = 0;
-    if (!fx_inited) { fx_system_initialize(); fx_inited = 1; }
+    simplefile_init_filex();   /* idempotent; raw fx_system_initialize is once-per-boot */
     if (!ram_disk) ram_disk = malloc(DISK_BYTES);
     fx_media_format(&media, _fx_ram_driver, ram_disk, media_mem, sizeof media_mem,
                     "PORT", 2, 512, 0, DISK_BYTES/512, 512, 1, 1, 1);

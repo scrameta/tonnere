@@ -5,6 +5,7 @@
  */
 #include "platform.h"
 #include "fpga_bus.h"
+#include "sd_media_hw_host.h"
 #include <stdio.h>
 
 #if !defined(FPGA_BUS_STM32)   /* host build */
@@ -45,5 +46,9 @@ void adc_dma_paddle_stop(void) { }
 void adc_dma_audio_stop(void)  { }
 void adc_dma_paddle_pins_clamp(void)   { }
 void adc_dma_paddle_pins_release(void) { }
+
+/* RAM-image SD adapter: the same lifecycle service the board runs, over a fake
+ * card whose presence / write-protect / init-failure are settable. */
+const sd_media_hw_t *platform_sd_media_hw(void) { return sd_media_hw_host(); }
 
 #endif

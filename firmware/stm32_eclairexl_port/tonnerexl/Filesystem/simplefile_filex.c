@@ -7,7 +7,11 @@
  *    bumped), operations on a stale handle fail cleanly rather than touching a
  *    closed media.
  *  - All FileX calls happen under the priority-inheritance filesystem mutex, so
- *    a file op cannot race the SD lifecycle thread's media open/close.
+ *    a file op cannot race the media service's media open/close.
+ *  - A media-suspension flag is checked INSIDE that mutex, so suspend() returning
+ *    means no FileX call is in flight (see simplefile_filex.h). Refused ops fail
+ *    with SimpleFile_FAIL rather than blocking, so a menu or drive command sees a
+ *    plain "no card" result while the card is being torn down.
  *  - Directory listing reads the whole directory into caller-provided memory
  *    (dir_init gives us the arena), matching the reference contract.
  *  - FileX uses backslash path separators and 8.3-ish semantics via LFN; the
@@ -27,6 +31,8 @@
 /* ------------------------------------------------------------------ */
 static FX_MEDIA *s_media;
 static unsigned  s_generation;
+static volatile int s_suspended;   /* media lifecycle barrier engaged */
+static int          s_read_only;   /* volume policy: no writes at all  */
 
 /* Lock: real ThreadX mutex on both target and host (linux port). */
 #include "tx_api.h"
@@ -35,6 +41,16 @@ static int      s_lock_inited;
 
 void simplefile_init_lock(void) {
     if (!s_lock_inited) { tx_mutex_create(&s_fs_mutex, "simplefile", TX_INHERIT); s_lock_inited = 1; }
+}
+
+/* One-time FileX system initialisation. fx_system_initialize() has NO re-entry
+ * guard: a second call re-creates the FileX timer while it is still linked in
+ * ThreadX's timer list (list corruption, seen as a crash on the next card
+ * insert) and resets the opened-media list. So anything that needs FileX calls
+ * THIS rather than the raw API; it is safe to call more than once. */
+static int s_filex_inited;
+void simplefile_init_filex(void) {
+    if (!s_filex_inited) { fx_system_initialize(); s_filex_inited = 1; }
 }
 void simplefile_lock(void)   { if (s_lock_inited) tx_mutex_get(&s_fs_mutex, TX_WAIT_FOREVER); }
 void simplefile_unlock(void) { if (s_lock_inited) tx_mutex_put(&s_fs_mutex); }
@@ -52,6 +68,38 @@ void simplefile_unbind_media(void) {
     simplefile_unlock();
 }
 unsigned simplefile_generation(void) { return s_generation; }
+
+void simplefile_media_suspend(void) {
+    simplefile_lock();
+    s_suspended = 1;
+    simplefile_unlock();
+    /* Past this point every op that acquires the lock sees the flag and refuses,
+     * and any op that already held it finished before we got it. Drain complete. */
+}
+void simplefile_media_resume(void) {
+    simplefile_lock();
+    s_suspended = 0;
+    simplefile_unlock();
+}
+int simplefile_media_suspended(void) { return s_suspended; }
+
+void simplefile_set_read_only(int read_only) {
+    simplefile_lock();
+    s_read_only = read_only ? 1 : 0;
+    simplefile_unlock();
+}
+int simplefile_read_only(void) { return s_read_only; }
+
+/* Enter the FileX region for one operation: take the mutex, then refuse the
+ * operation if the media is suspended (or gone). Returns 1 with the lock held
+ * and the caller must call simplefile_unlock(); returns 0 with no lock held and
+ * the caller must fail cleanly. Checking the flag under the lock is what makes
+ * suspend() a drain rather than a race. */
+static int op_acquire(void) {
+    simplefile_lock();
+    if (s_suspended || !s_media) { simplefile_unlock(); return 0; }
+    return 1;
+}
 
 /* ------------------------------------------------------------------ */
 /* SimpleFile concrete layout                                          */
@@ -78,9 +126,11 @@ int  file_struct_size(void) { return (int)sizeof(struct SimpleFile); }
 void file_close(struct SimpleFile *file) {
     if (!file || !file->is_open) return;
     simplefile_lock();
-    /* Only touch FileX if the media generation still matches; a stale handle's
-     * FX_FILE belongs to a closed media and must not be dereferenced. */
-    if (s_media && file->generation == s_generation) {
+    /* Only touch FileX if the media generation still matches AND we are not
+     * mid-teardown: a stale handle's FX_FILE belongs to a closed media, and
+     * during suspension the media may already be aborted. Either way the handle
+     * itself is still cleared, so the caller never sees a half-open slot. */
+    if (!s_suspended && s_media && file->generation == s_generation) {
         fx_file_close(&file->fx);
     }
     file->is_open = 0;
@@ -141,15 +191,20 @@ static int handle_valid(struct SimpleFile *f) {
 /* Open / read / seek / write                                          */
 /* ------------------------------------------------------------------ */
 static enum SimpleFileStatus open_common(const char *unixpath, struct SimpleFile *file) {
-    if (!file || !s_media) return SimpleFile_FAIL;
+    if (!file) return SimpleFile_FAIL;
     file_init(file);
     char fxpath[SF_PATH_MAX];
     to_filex_path(unixpath, fxpath, sizeof fxpath);
 
-    simplefile_lock();
-    /* Try read/write first; fall back to read-only (media WP or file RO). */
-    UINT st = fx_file_open(s_media, &file->fx, fxpath, FX_OPEN_FOR_WRITE);
-    int ro = 0;
+    if (!op_acquire()) return SimpleFile_FAIL;
+    /* Try read/write first; fall back to read-only (media WP or file RO). A
+     * volume-level write-protect skips the write attempt entirely. */
+    UINT st = FX_IO_ERROR;
+    int  ro = 1;
+    if (!s_read_only) {
+        st = fx_file_open(s_media, &file->fx, fxpath, FX_OPEN_FOR_WRITE);
+        ro = 0;
+    }
     if (st != FX_SUCCESS) {
         st = fx_file_open(s_media, &file->fx, fxpath, FX_OPEN_FOR_READ);
         ro = 1;
@@ -174,10 +229,39 @@ enum SimpleFileStatus file_open_name(char const *path, struct SimpleFile *file) 
     return open_common(path, file);
 }
 
+/* Create-or-reopen for writing. See simplefile.h: no truncation, and a
+ * write-protected volume fails here rather than silently opening read-only — a
+ * caller saving a snapshot must not believe it succeeded. */
+enum SimpleFileStatus file_create(char const *path, struct SimpleFile *file) {
+    if (!file || !path) return SimpleFile_FAIL;
+    file_init(file);
+    if (s_read_only) return SimpleFile_FAIL;
+    if (!op_acquire()) return SimpleFile_FAIL;
+
+    char fxpath[SF_PATH_MAX];
+    to_filex_path(path, fxpath, sizeof fxpath);
+    UINT st = fx_file_create(s_media, fxpath);
+    if (st != FX_SUCCESS && st != FX_ALREADY_CREATED) { simplefile_unlock(); return SimpleFile_FAIL; }
+    st = fx_file_open(s_media, &file->fx, fxpath, FX_OPEN_FOR_WRITE);
+    if (st != FX_SUCCESS) { simplefile_unlock(); return SimpleFile_FAIL; }
+    fx_file_seek(&file->fx, 0);
+
+    file->is_open    = 1;
+    file->readonly   = 0;
+    file->generation = s_generation;
+    file->size       = (int)file->fx.fx_file_current_file_size;  /* 0 if new */
+    file->pos        = 0;
+    strncpy(file->path, path, sizeof(file->path)-1);
+    basename_of(path, file->name, sizeof file->name);
+    simplefile_unlock();
+    return SimpleFile_OK;
+}
+
 enum SimpleFileStatus file_read(struct SimpleFile *file, void *buffer, int bytes, int *bytesread) {
     if (bytesread) *bytesread = 0;
     if (!handle_valid(file) || bytes < 0) return SimpleFile_FAIL;
-    simplefile_lock();
+    if (!op_acquire()) return SimpleFile_FAIL;   /* re-checks media under the lock */
+    if (!handle_valid(file)) { simplefile_unlock(); return SimpleFile_FAIL; }
     ULONG got = 0;
     UINT st = fx_file_read(&file->fx, buffer, (ULONG)bytes, &got);
     if (st == FX_SUCCESS || st == FX_END_OF_FILE) {
@@ -192,7 +276,8 @@ enum SimpleFileStatus file_read(struct SimpleFile *file, void *buffer, int bytes
 
 enum SimpleFileStatus file_seek(struct SimpleFile *file, int offsetFromStart) {
     if (!handle_valid(file) || offsetFromStart < 0) return SimpleFile_FAIL;
-    simplefile_lock();
+    if (!op_acquire()) return SimpleFile_FAIL;
+    if (!handle_valid(file)) { simplefile_unlock(); return SimpleFile_FAIL; }
     UINT st = fx_file_seek(&file->fx, (ULONG)offsetFromStart);
     if (st == FX_SUCCESS) file->pos = (ULONG)offsetFromStart;
     simplefile_unlock();
@@ -202,7 +287,8 @@ enum SimpleFileStatus file_seek(struct SimpleFile *file, int offsetFromStart) {
 enum SimpleFileStatus file_write(struct SimpleFile *file, void *buffer, int bytes, int *byteswritten) {
     if (byteswritten) *byteswritten = 0;
     if (!handle_valid(file) || file->readonly || bytes < 0) return SimpleFile_FAIL;
-    simplefile_lock();
+    if (!op_acquire()) return SimpleFile_FAIL;
+    if (!handle_valid(file) || s_read_only) { simplefile_unlock(); return SimpleFile_FAIL; }
     UINT st = fx_file_write(&file->fx, buffer, (ULONG)bytes);
     if (st == FX_SUCCESS) {
         file->pos += (ULONG)bytes;
@@ -215,7 +301,7 @@ enum SimpleFileStatus file_write(struct SimpleFile *file, void *buffer, int byte
 
 enum SimpleFileStatus file_write_flush(void) {
     if (!s_media) return SimpleFile_FAIL;
-    simplefile_lock();
+    if (!op_acquire()) return SimpleFile_FAIL;
     UINT st = fx_media_flush(s_media);
     simplefile_unlock();
     return st == FX_SUCCESS ? SimpleFile_OK : SimpleFile_FAIL;
@@ -258,7 +344,7 @@ struct SimpleDirEntry *dir_entries_filtered(char const *dirPath,
     char fxpath[SF_PATH_MAX];
     to_filex_path(dirPath, fxpath, sizeof fxpath);
 
-    simplefile_lock();
+    if (!op_acquire()) return NULL;
     s_dir_arena_used = 0;
     struct SimpleDirEntry *head = NULL, *tail = NULL;
 

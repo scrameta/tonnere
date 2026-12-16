@@ -148,6 +148,27 @@ the write-protect signal is active. Define dirty-write policy before enabling
 writable ATRs (sync per completed write command initially, then optimise only
 with fault testing).
 
+**Status (2026-10-25).** Implemented as `App/sd_media.c`, a portable state machine
+driven by `sd_media_poll()` on the SD lifecycle thread, over a `sd_media_hw_t`
+backend: `Platform/sd_media_hw_stm32.c` (SDIO, PC13 card detect, FileX) and
+`Platform/sd_media_hw_host.c` (RAM image with faked presence and write-protect
+tab), so the machine runs on the host as well as the board. Teardown order is
+`simplefile_media_suspend()` (drain: no FileX call in flight once it returns) ->
+`simplefile_unbind_media()` (generation bump, stale handles fail) ->
+`fx_media_abort` -> hardware deinit. The barrier is engaged in every state except
+`MOUNTED`, so there is no window in which an operation is allowed against absent
+or half-initialised media. `sd_media_flush()` is the explicit way to push a dirty
+cache to the card before it is pulled.
+
+Steps 1 and 5 of the removal sequence above are done; card detect is polled on
+the board rather than signalled by an EXTI, which is a latency difference only.
+Write-protect is implemented but compiled out (`SD_MEDIA_HW_USE_WP=0`) until the
+PD3 switch polarity is confirmed on real hardware. Steps 3 and 4 are open because
+the drive and menu threads do not exist yet, and they are why the remaining
+Phase 3 gate — 1000 insert/remove cycles including hostile removal — has so far
+only been run as 100 cycles against the fake card in `Tests/test_sd_media.c`. The
+dirty-write policy for writable ATRs is still undefined.
+
 ## 6. Work phases and acceptance gates
 
 ### Phase 0 — inventory and baseline

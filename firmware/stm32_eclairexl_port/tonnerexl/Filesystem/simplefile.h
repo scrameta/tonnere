@@ -27,3 +27,12 @@ enum SimpleFileStatus file_write_flush();
  * call this when done with a file; file_init()/re-open close a reused slot
  * automatically. Safe on a zeroed or stale handle. */
 void file_close(struct SimpleFile * file);
+
+/* Port addition (not in the original reference): FileX refuses FX_OPEN_FOR_WRITE
+ * on a file that does not exist, and the reference created files through its own
+ * FatFs call. Save-style callers (freeze snapshot, settings) need create-or-
+ * reopen-for-writing. The file is left open at position 0 and NOT truncated, so
+ * a caller writing less than the previous contents leaves a tail — freeze always
+ * writes its full fixed-size image, so this is safe there. Fails if the volume
+ * is write-protected. */
+enum SimpleFileStatus file_create(char const * path, struct SimpleFile * file);
