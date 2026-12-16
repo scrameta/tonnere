@@ -145,6 +145,7 @@ architecture vhdl of fsmc_adaptor is
   signal LEGACY_FPGA_ADDRESS  : std_logic_vector(29 downto 0);
 
   -- Device selects
+  signal ATARI_SELECT_HIGH  : std_logic;
   signal DMA_SELECT  : std_logic;
   signal REG_SELECT  : std_logic;
   signal SIO_SELECT  : std_logic;
@@ -336,7 +337,15 @@ begin
 
     FSMC_NBL_NEXT <= FSMC_NBL;
     FSMC_A_NEXT <= FSMC_A;
-    FSMC_D_NEXT <= FSMC_D_IN;
+
+    case FSMC_NBL is 
+    when "01" =>
+        FSMC_D_NEXT <= FSMC_D_IN(15 downto 8)&FSMC_D_IN(15 downto 8);
+    when "10" =>
+        FSMC_D_NEXT <= FSMC_D_IN(7 downto 0)&FSMC_D_IN(7 downto 0);
+    when others =>
+        FSMC_D_NEXT <= FSMC_D_IN;
+    end case;
 
     FSMC_D_OE <= '0';
 
@@ -456,6 +465,7 @@ begin
   process(FPGA_ADDRESS)
   begin
     DMA_SELECT <= '1';
+    ATARI_SELECT_HIGH <= '0';
     REG_SELECT <= '0';
     SIO_SELECT <= '0';
     NO_SELECT  <= '0';
@@ -503,8 +513,11 @@ begin
       LEGACY_FPGA_ADDRESS(22 downto 19) <= "0111";
     when "111111" =>
       case FPGA_ADDRESS(18 downto 16) is
-      when "000"|"001" =>
+      when "000" =>
         -- Atari window
+      when "001" =>
+        -- Atari window (high byte - reg cache)
+        ATARI_SELECT_HIGH <= '1';
       when "110" =>
         DMA_SELECT <= '0';
         SIO_SELECT <= '1';
@@ -540,23 +553,33 @@ begin
   end process;
 
   process(
+    ATARI_SELECT_HIGH,
     DMA_SELECT, DMA_MEMORY_DATA, DMA_MEMORY_READY,
     SIO_SELECT, SIO_HANDLER_DATA,
     REG_SELECT, REG_DATA,
     READ_DATA_REG,
-	 ACTION_FIFO_EMPTY
+    ACTION_FIFO_EMPTY,
+    DMA_8BIT_WIDTH_REG
   )
   begin
     READ_DATA_NEXT <= READ_DATA_REG;
     if (ACTION_FIFO_EMPTY='0') then	-- Only one read request at a time. If we handled it hold until we get another request.
-		 if (DMA_SELECT='1' and DMA_MEMORY_READY='1') then
-			READ_DATA_NEXT <= DMA_MEMORY_DATA;
-		 elsif (SIO_SELECT='1') then
-			READ_DATA_NEXT <= SIO_HANDLER_DATA;
-		 elsif (REG_SELECT='1') then
-			READ_DATA_NEXT <= REG_DATA;
-		 end if;
-	 end if;
+      if (DMA_SELECT='1' and DMA_MEMORY_READY='1') then
+        if DMA_8BIT_WIDTH_REG = '1' then
+          if ATARI_SELECT_HIGH = '1' then
+            READ_DATA_NEXT <= DMA_MEMORY_DATA(15 downto 8)&DMA_MEMORY_DATA(15 downto 8);
+          else
+            READ_DATA_NEXT <= DMA_MEMORY_DATA(7 downto 0)&DMA_MEMORY_DATA(7 downto 0);
+          end if;
+        else
+          READ_DATA_NEXT <= DMA_MEMORY_DATA;
+        end if;
+      elsif (SIO_SELECT='1') then
+        READ_DATA_NEXT <= SIO_HANDLER_DATA;
+      elsif (REG_SELECT='1') then
+        READ_DATA_NEXT <= REG_DATA;
+      end if;
+    end if;
   end process;
 
   sio_handler1 : ENTITY work.sio_handler
