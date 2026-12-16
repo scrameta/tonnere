@@ -4,10 +4,16 @@
  * The shells are deliberately tiny: block on the relevant event, run one
  * service step, loop. All substantive logic lives in the *_service_step()
  * functions (elsewhere), which are exercised on the host without threads.
+ * The one exception is sdlife, which drives the SD media state machine
+ * (App/sd_media.c) — that state machine IS the substantive logic and is shared
+ * with the Linux build, whose hardware comes from platform_sd_media_hw().
  */
 #include "app_threads.h"
 #include "fpga_bus.h"
 #include "logger.h"
+#include "sd_media.h"
+#include "menu_input.h"
+#include "platform.h"
 #if defined(FPGA_BUS_STM32)
 #include "rtc_bringup.h"   /* rtc_bringup() — board-only RTC init */
 #endif
@@ -15,6 +21,13 @@
 TX_EVENT_FLAGS_GROUP g_fpga_events;
 TX_EVENT_FLAGS_GROUP g_sd_events;
 TX_QUEUE             g_input_queue;
+
+/* SimpleDir scratch arena: dir_init() hands this to the directory layer, which
+ * packs entries into it and returns pointers into it. 8 KiB holds roughly 24
+ * entries; a larger directory comes back as a safely truncated list. On target
+ * keep it out of CCM — USBX reserves that entire 64 KiB bank. */
+#define SD_MEDIA_DIR_ARENA (8u * 1024u)
+static uint8_t s_sd_dir_arena[SD_MEDIA_DIR_ARENA] __attribute__((aligned(4)));
 
 static TX_THREAD t_drive, t_usbin, t_sdlife, t_menu, t_boot;
 
@@ -60,25 +73,24 @@ void usbin_thread_entry(ULONG arg) {
     }
 }
 
+/* sdlife: the SD media lifecycle service. Owns the card end to end — presence
+ * debounce, init, mount, bind to SimpleFile, removal detect, suspend/drain,
+ * tear down — and this thread is the only caller of sd_media_poll(). The
+ * hardware behind it is per-target (SDIO on the board, a RAM image on Linux);
+ * the state machine is the same code, which is what makes the menu's file
+ * browsing testable on Linux.
+ *
+ * The period is the debounce time constant: SD_MEDIA_DEBOUNCE_POLLS polls at
+ * 50 ms = ~150 ms before an insert or a pull is believed. A poll that mounts
+ * does real work in this thread (card init, FileX open, root listing), which is
+ * why the thread sits at a low priority: the 6502 and SIO threads must not lose
+ * a frame to a slow card. */
 void sdlife_thread_entry(ULONG arg) {
     (void)arg;
-#if defined(FPGA_BUS_STM32)
-    /* Card-detect is a plain GPIO input (PC13), not EXTI, so poll it. The poll
-     * runs the detect/init/read/remove lifecycle in sd_bringup.c. */
     for (;;) {
-        sd_bringup_poll();
-        tx_thread_sleep(10);   /* ~100 ms poll interval */
+        sd_media_poll();
+        tx_thread_sleep(SD_MEDIA_POLL_TICKS);
     }
-#else
-    /* Host: no SDIO hardware. Keep the event-driven seam for the simulated
-     * lifecycle (host_interactive drives fx_media directly). */
-    for (;;) {
-        ULONG flags = 0;
-        tx_event_flags_get(&g_sd_events, EVT_SD_INSERTED | EVT_SD_REMOVED,
-                           TX_OR_CLEAR, &flags, TX_WAIT_FOREVER);
-        sdlife_service_step();
-    }
-#endif
 }
 
 void menu_thread_entry(ULONG arg) {
@@ -198,6 +210,12 @@ UINT app_threads_create(TX_BYTE_POOL *pool) {
 
     st = tx_event_flags_create(&g_fpga_events, "fpga_evt"); if (st) return st;
     st = tx_event_flags_create(&g_sd_events,   "sd_evt");   if (st) return st;
+
+    /* Hand the shared lifecycle service this target's card hardware. Starting
+     * here (not in app_main) means the event group already exists, so the first
+     * mount can publish EVT_SD_INSERTED to whoever is listening. */
+    sd_media_attach(platform_sd_media_hw(), s_sd_dir_arena,
+                    (int)sizeof(s_sd_dir_arena), &g_sd_events);
 
     void *qmem;
     st = tx_byte_allocate(pool, &qmem, INPUT_QUEUE_MSGS * sizeof(ULONG), TX_NO_WAIT);

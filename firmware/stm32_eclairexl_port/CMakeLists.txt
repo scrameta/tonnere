@@ -113,7 +113,15 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     tonnerexl/App/app_threads.c
     tonnerexl/App/app_service_steps.c
     tonnerexl/App/usb_keyboard.c
-    tonnerexl/App/sd_bringup.c
+    tonnerexl/App/sd_media.c
+    tonnerexl/App/console_text.c
+    tonnerexl/App/menu_status.c
+    tonnerexl/App/menu.c
+    tonnerexl/App/menu_input.c
+    tonnerexl/App/fileutils.c
+    tonnerexl/App/fileselector.c
+    tonnerexl/App/freeze.c
+    tonnerexl/Platform/sd_media_hw_stm32.c
     tonnerexl/App/spi_sd.c
     tonnerexl/App/fx_spi_sd_driver.c
     tonnerexl/App/spi_sd_bringup.c

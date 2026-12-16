@@ -3,6 +3,11 @@
  * See usb_keyboard.h. Depends only on the fpga_bus HAL.
  */
 #include "usb_keyboard.h"
+#include "app_threads.h"   /* menu_hotkey */
+#include "menu_input.h"
+
+#define HID_F11 0x44u
+#define HID_F12 0x45u
 #include "fpga_bus.h"
 
 #include "logger.h"
@@ -125,6 +130,44 @@ void usb_keyboard_reset(void)
 void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
 {
     log_printf("USB: hid_usage=%d pressed=%d\r\n",hid_usage, pressed);
+
+    /* F11 / F12 are the machine's menu keys, not Atari keys: the 800XL matrix has
+     * no function keys, so they are consumed here and never injected. EclaireXL
+     * uses them for the drive-selection and settings menus, and opening either
+     * one is what freezes the machine (reference actions(): pause -> freeze ->
+     * menu -> restore). Those screens are not ported yet, so for now the key
+     * only drives the freeze service. */
+    if (hid_usage == HID_F11 || hid_usage == HID_F12) {
+        menu_hotkey(hid_usage == HID_F11 ? 1 : 2, pressed);
+        return;
+    }
+
+    /* Navigation keys are also menu keys. They are posted to the menu queue as
+     * well as injected, which is harmless: while a menu is up the 6502 is
+     * paused, and when it is not, an arrow key is a real Atari key anyway. The
+     * menu drains the queue on entry, so nothing is replayed late. */
+    if (pressed) {
+        struct menu_input ev;
+        ev.x = ev.y = ev.fire = ev.escape = ev.key = 0;
+        switch (hid_usage) {
+        case 0x50: ev.x = -1; break;                 /* left  */
+        case 0x4F: ev.x =  1; break;                 /* right */
+        case 0x52: ev.y = -1; break;                 /* up    */
+        case 0x51: ev.y =  1; break;                 /* down  */
+        case 0x28:                                    /* Enter */
+        case 0x5A: ev.fire = 1; break;                /* keypad Enter */
+        case 0x29: ev.escape = 1; break;              /* Escape */
+        case 0x2A: ev.key = -1; break;                /* Backspace: filter back */
+        default:
+            if (hid_usage >= 0x04 && hid_usage <= 0x1D) {
+                ev.key = 'a' + (hid_usage - 0x04);    /* a..z */
+            } else if (hid_usage >= 0x1E && hid_usage <= 0x27) {
+                ev.key = (hid_usage == 0x27) ? '0' : (char)('1' + (hid_usage - 0x1E));
+            }
+            break;
+        }
+        if (ev.x || ev.y || ev.fire || ev.escape || ev.key) menu_input_post(&ev);
+    }
 
     uint8_t code = 255;
 

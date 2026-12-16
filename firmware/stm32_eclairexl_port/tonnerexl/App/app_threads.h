@@ -24,7 +24,8 @@ extern "C" {
 
 /* Event flag groups / queues shared between ISR/callbacks and threads. */
 extern TX_EVENT_FLAGS_GROUP g_fpga_events;   /* set from FPGA IRQ demux    */
-extern TX_EVENT_FLAGS_GROUP g_sd_events;     /* card insert/remove         */
+extern TX_EVENT_FLAGS_GROUP g_sd_events;     /* card insert/remove — set by
+                                              * the SD media service         */
 extern TX_QUEUE             g_input_queue;   /* decoded key/joy events     */
 
 /* FPGA event flag bits (mirror contract §6 IRQ sources). */
@@ -51,10 +52,6 @@ void boot_thread_entry(ULONG arg);   /* core bring-up + keyboard walk       */
 void tonnere_boot_core(void);
 
 #if defined(FPGA_BUS_STM32)
-/* SD step-(i) bring-up: poll card-detect, init + read block 0 on insert, log on
- * remove. Board-only (touches HAL_SD). Called from the sdlife thread. */
-void sd_bringup_poll(void);
-
 /* SD step-(ii) internal SPI microSD bring-up: one-shot init at boot, optional
  * dir-listing self-test. Board-only (touches SPI3). Called from boot thread. */
 void spi_sd_bringup(void);
@@ -62,12 +59,20 @@ void spi_sd_bringup(void);
 
 /* Portable per-iteration service steps (unit-tested on host). Each returns
  * after doing at most one unit of work, so they compose into the wait-loop and
- * can be driven directly by tests. */
+ * can be driven directly by tests. The SD lifecycle has its own service with its
+ * own header (App/sd_media.h: sd_media_poll) because it owns state and a
+ * hardware adapter rather than being a bare step. */
 void drive_service_step(void);
 void pot_reset_service_step(void);
 void usbin_service_step(void);
-void sdlife_service_step(void);
 void menu_service_step(void);
+/* Freeze/restore the Atari through App/freeze.c (menu thread or host REPL,
+ * never an ISR). 0 = ok; -1 = refused because the menu page does not hold the
+ * core paused, or the copy failed (see freeze_last_error()). */
+int menu_freezer_toggle(void);
+/* F11 (which=1) / F12 (which=2) from the USB keyboard seam, pressed=1/0. These
+ * are menu keys and are consumed there, never injected into the Atari matrix. */
+void menu_hotkey(int which, int pressed);
 
 /* One-time creation of threads + sync objects from a byte pool. */
 UINT app_threads_create(TX_BYTE_POOL *pool);

@@ -69,6 +69,15 @@ add_library(tonnerexl_port STATIC
   ${PORT_ROOT}/App/app_threads.c
   ${PORT_ROOT}/App/app_service_steps.c
   ${PORT_ROOT}/App/usb_keyboard.c
+  ${PORT_ROOT}/App/sd_media.c
+  ${PORT_ROOT}/App/console_text.c
+  ${PORT_ROOT}/App/menu_status.c
+  ${PORT_ROOT}/App/menu.c
+  ${PORT_ROOT}/App/menu_input.c
+  ${PORT_ROOT}/App/fileutils.c
+  ${PORT_ROOT}/App/fileselector.c
+  ${PORT_ROOT}/App/freeze.c
+  ${PORT_ROOT}/Platform/sd_media_hw_host.c
 )
 target_include_directories(tonnerexl_port PUBLIC
   ${PORT_ROOT}/Platform ${PORT_ROOT}/Filesystem ${PORT_ROOT}/App
@@ -81,6 +90,10 @@ add_executable(host_tests
   ${PORT_ROOT}/Tests/test_fpga_bus.c
   ${PORT_ROOT}/Tests/test_simplefile.c
   ${PORT_ROOT}/Tests/test_usb_keyboard.c
+  ${PORT_ROOT}/Tests/test_sd_media.c
+  ${PORT_ROOT}/Tests/test_console_text.c
+  ${PORT_ROOT}/Tests/test_freeze.c
+  ${PORT_ROOT}/Tests/test_menu.c
 )
 target_include_directories(host_tests PRIVATE
   ${PORT_ROOT}/Tests ${PORT_ROOT}/Platform ${PORT_ROOT}/Filesystem ${PORT_ROOT}/App

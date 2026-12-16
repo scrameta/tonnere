@@ -235,6 +235,35 @@ required MCU reset.
 and re-enter the menu repeatedly, and receive a clear `media removed` result at
 any screen.
 
+**Status (2026-10-28).** Display path and freeze service landed; menu screens not
+started. `App/console_text.c` writes ATASCII into the Atari memory window
+(page-buffered, one aperture write per 40-byte row, host-tested against the fake
+backend's 64 KB array); `App/menu_status.c` draws a live diagnostic page and owns
+the core pause, giving it back when disabled; `App/freeze.c` is the Freezer /
+save-state service — 64 KB minus the $D000-$D7FF custom-chip hole plus the
+hardware-shadowed chip values, into a banked SDRAM aperture or a file, host
+round-trip tested through the real `menu_freezer_toggle()` wiring. Host suite
+7783 checks, 0 failed.
+
+**Trigger (decided).** There is no Freezer button and no console bit for one:
+`tonnere.qsf` assigns only CONSOL_START/SELECT/OPTION/RESET, `CONSOLE_PHYS` is 3
+bits, and the RTL "freezer" is a debug breakpoint (`freezer_debug_trigger.vhd`
+matches `FREEZE_ADDR` + optional data/RW, `CTRL.freezer-enable` arms it, and
+`freezer_state` is not readable over FSMC). Mark confirmed the real mechanism is
+the **keyboard**: EclaireXL uses **F11** (drive selection) and **F12** (settings),
+and opening either menu is what freezes the machine — reference `actions()` is
+`pause -> freeze -> menu -> restore`. So `usb_keyboard_key_event()` consumes F11
+and F12 (the 800XL matrix has no function keys, so they are never injected) and
+calls `menu_hotkey()`, which runs the freeze service until the two menus are
+ported. `menu_freezer_toggle()` stays the direct entry point (host REPL `f`).
+
+Pausing the core is the agreed snapshot mechanism; `CONTROL.freezer-enable` and
+the `FREEZE_ADDR`/`FREEZE_DATA_CTRL` window are not used by the snapshot path.
+
+Next: port `fileselector.c` over SimpleFile — the media service already refuses
+operations across a card swap, which is what the gate's `media removed` result
+needs — then `menu.c`/`mainmenu.c`.
+
 ### Phase 5 — drive emulation
 
 * Separate the reference drive code into protocol state machine, image backend,

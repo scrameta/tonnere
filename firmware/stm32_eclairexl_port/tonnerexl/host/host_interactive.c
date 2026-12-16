@@ -7,10 +7,12 @@
  * path (usbin_service_step -> fpga_kbd_set -> fake backend). A display command
  * shows current port/FPGA state.
  *
- * Runs on the host only (fake fpga backend, FileX RAM disk today). Two seams are
- * marked TODO for the things Mark flagged as coming next:
- *   (i)  SD-card image  -> mount a file-backed FileX media instead of RAM disk
+ * Runs on the host only (fake fpga backend, fake SD card in Platform/
+ * sd_media_hw_host.c). One seam is still marked TODO for the things Mark flagged
+ * as coming next:
  *   (ii) menu display   -> render the Atari memory window instead of state dump
+ * (Seam (i), the SD-card image, is done: it is the shared sd_media lifecycle
+ * service over a RAM image, so the REPL drives the same code the board runs.)
  */
 #include "tx_api.h"
 #include "fx_api.h"
@@ -21,6 +23,11 @@
 #include "simplefile_filex.h"
 #include "simplefile.h"
 #include "simpledir.h"
+#include "sd_media.h"
+#include "sd_media_hw_host.h"
+#include "app_threads.h"   /* menu_freezer_toggle */
+#include "freeze.h"
+#include "console_text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +35,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
 
 /* ---- fake-backend introspection (host build) ---- */
 uint16_t fake_fpga_get_reg(enum fpga_reg_index idx);
@@ -39,181 +47,48 @@ void fake_fpga_raise_irq(uint16_t bits);
 static TX_BYTE_POOL app_pool;
 static UCHAR        app_pool_mem[64*1024];
 
-/* ---- SD-card image, seam (i): a file-backed FileX RAM media ---- */
-VOID _fx_ram_driver(FX_MEDIA *media_ptr);
-
-/*
- * host_block_driver — a FileX media driver that mounts a REAL disk image.
- *
- * FileX's stock _fx_ram_driver rejects any boot sector whose jump instruction
- * isn't EB 34 90 / EB 76 90 (what FileX's own formatter writes). Real images
- * from mkfs.fat / Windows use EB 3C 90, so the RAM driver fails them with
- * FX_BOOT_ERROR (0x01) even though the filesystem is perfectly valid. This
- * driver does plain sector read/write/flush against the in-RAM image with no
- * such check, so we can mount actual SD-card images. Sector size is taken from
- * the media control block (FileX fills it from the boot sector), defaulting to
- * 512 for the initial boot read.
+/* ---- SD card: the shared lifecycle service + the host fake-card adapter ----
+ * The REPL only fakes the SOCKET (image file, presence, write-protect tab). The
+ * mount itself is done by sd_media_poll() on the real sdlife thread, exactly as
+ * on the board, so 'm' here means "put a card in the slot", not "call
+ * fx_media_open" — which is what makes this a test of the port rather than of
+ * FileX. The card's contents are a RAM image in Platform/sd_media_hw_host.c.
  */
-#include "fx_api.h"
-static UCHAR *s_blk_image;         /* the image bytes */
-static ULONG  s_blk_bytes;
-
-/* FileX helper: given sector 0, work out whether it's an MBR and where the
- * partition starts. Same call the ST on-target driver uses. */
-UINT _fx_partition_offset_calculate(void *partition_sector, UINT partition,
-                                    ULONG *partition_start, ULONG *partition_size);
-
-static void host_block_driver(FX_MEDIA *media_ptr) {
-    ULONG ssz = media_ptr->fx_media_bytes_per_sector;
-    if (ssz == 0) ssz = 512;       /* boot read happens before ssz is known */
-
-    switch (media_ptr->fx_media_driver_request) {
-    case FX_DRIVER_BOOT_READ: {
-        /* Read sector 0. If it's an MBR, find the partition start and present
-         * the partition's boot sector to FileX. FileX then records the offset
-         * as fx_media_hidden_sectors and applies it to every subsequent
-         * READ/WRITE itself — so the driver must NOT add the offset again (that
-         * double-counts and corrupts all directory/data reads). */
-        ULONG pstart = 0, psize = 0;
-        UINT s = _fx_partition_offset_calculate(s_blk_image, 0, &pstart, &psize);
-        if (s != FX_SUCCESS) { media_ptr->fx_media_driver_status = FX_IO_ERROR; break; }
-        /* Hand FileX the boot sector: the partition boot record if partitioned,
-         * else sector 0 itself. */
-        _fx_utility_memory_copy(s_blk_image + pstart * 512,
-                                media_ptr->fx_media_driver_buffer, 512);
-        media_ptr->fx_media_driver_status = FX_SUCCESS;
-        break;
-    }
-    case FX_DRIVER_BOOT_WRITE: {
-        /* Symmetric: FileX's hidden_sectors already points at the partition, so
-         * logical sector 0 here maps to the partition boot record. We don't
-         * track a separate offset. */
-        _fx_utility_memory_copy(media_ptr->fx_media_driver_buffer,
-                                s_blk_image + media_ptr->fx_media_hidden_sectors * 512, 512);
-        media_ptr->fx_media_driver_status = FX_SUCCESS;
-        break;
-    }
-    case FX_DRIVER_READ: {
-        /* FileX already folds the partition start into hidden_sectors; do NOT
-         * add a separate partition offset (that was the double-count bug that
-         * produced garbage filenames and absurd sizes). */
-        ULONG off = (media_ptr->fx_media_driver_logical_sector +
-                     media_ptr->fx_media_hidden_sectors) * ssz;
-        _fx_utility_memory_copy(s_blk_image + off, media_ptr->fx_media_driver_buffer,
-                                media_ptr->fx_media_driver_sectors * ssz);
-        media_ptr->fx_media_driver_status = FX_SUCCESS;
-        break;
-    }
-    case FX_DRIVER_WRITE: {
-        ULONG off = (media_ptr->fx_media_driver_logical_sector +
-                     media_ptr->fx_media_hidden_sectors) * ssz;
-        _fx_utility_memory_copy(media_ptr->fx_media_driver_buffer, s_blk_image + off,
-                                media_ptr->fx_media_driver_sectors * ssz);
-        media_ptr->fx_media_driver_status = FX_SUCCESS;
-        break;
-    }
-    case FX_DRIVER_FLUSH:
-    case FX_DRIVER_ABORT:
-    case FX_DRIVER_INIT:
-    case FX_DRIVER_UNINIT:
-        media_ptr->fx_media_driver_status = FX_SUCCESS;
-        break;
-    default:
-        media_ptr->fx_media_driver_status = FX_IO_ERROR;
-        break;
-    }
+static void sd_settle(void) {
+    /* Let the sdlife thread run the debounce window and finish the transition
+     * (SD_MEDIA_POLL_TICKS per poll, SD_MEDIA_DEBOUNCE_POLLS of them, plus slack
+     * for the mount itself). */
+    tx_thread_sleep(SD_MEDIA_POLL_TICKS * (SD_MEDIA_DEBOUNCE_POLLS + 3));
 }
-static FX_MEDIA  s_sd_media;
-static UCHAR     s_sd_media_mem[512*8];   /* FileX sector cache (8 sectors) */
-static UCHAR    *s_sd_image;          /* the "card" contents in RAM        */
-static long      s_sd_image_bytes;
-static char      s_sd_image_path[256];
-static int       s_sd_mounted;
 
-/* Mount a disk-image file as the SD card: load the file into a RAM buffer,
- * run FileX on it, and bind it to the SimpleFile layer so the port's menu /
- * drive code sees a real filesystem. If the file doesn't exist, format a fresh
- * blank image of default size. */
 static int sd_mount(const char *path) {
-    if (s_sd_mounted) { printf("  already mounted; unmount first\n"); return -1; }
-
-    long want = 4*1024*1024;   /* default 4 MB blank card */
-    FILE *f = fopen(path, "rb");
-    if (f) {
-        fseek(f, 0, SEEK_END); want = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sd_media_is_mounted()) { printf("  already mounted; 'u' first\n"); return -1; }
+    host_sd_set_image(path);
+    host_sd_set_present(1);
+    sd_settle();
+    if (!sd_media_is_mounted()) {
+        printf("  mount failed: %s (state %d)\n", sd_media_last_error(), (int)sd_media_state());
+        return -1;
     }
-    if (want < 64*1024) want = 64*1024;
-    s_sd_image = malloc((size_t)want);
-    if (!s_sd_image) { if (f) fclose(f); printf("  OOM\n"); return -1; }
-    memset(s_sd_image, 0, (size_t)want);
-    s_sd_image_bytes = want;
-
-    int fresh = 1;
-    if (f) {
-        size_t got = fread(s_sd_image, 1, (size_t)want, f);
-        fclose(f);
-        fresh = (got == 0);
-        printf("  loaded %zu bytes from %s\n", got, path);
-    } else {
-        printf("  %s not found; formatting blank %ld MB image\n", path, want/(1024*1024));
-    }
-
-    static int fx_inited = 0;
-    if (!fx_inited) { fx_system_initialize(); fx_inited = 1; }
-
-    /* point the block driver at the loaded image */
-    s_blk_image = s_sd_image;
-    s_blk_bytes = (ULONG)want;
-
-    if (fresh) {
-        /* blank image: let FileX format it (writes its own boot sector) */
-        UINT s = fx_media_format(&s_sd_media, host_block_driver, s_sd_image,
-                                 s_sd_media_mem, sizeof s_sd_media_mem,
-                                 "SDCARD", 2, 512, 0, (ULONG)(want/512), 512, 1, 1, 1);
-        if (s != FX_SUCCESS) { printf("  format failed: 0x%02X\n", s); free(s_sd_image); return -1; }
-    }
-    UINT s = fx_media_open(&s_sd_media, "sd", host_block_driver, s_sd_image,
-                           s_sd_media_mem, sizeof s_sd_media_mem);
-    if (s != FX_SUCCESS) { printf("  open failed: 0x%02X\n", s); free(s_sd_image); return -1; }
-
-    simplefile_bind_media(&s_sd_media);
-
-    /* Diagnostic mirroring the board: dump the ROOT DIRECTORY sector's first
-     * bytes straight from the image so board vs host can be compared byte-for-
-     * byte on the same card. Same geometry fields, same layout. */
-    {
-        unsigned long root_lba = (unsigned long)s_sd_media.fx_media_hidden_sectors +
-                                 (unsigned long)s_sd_media.fx_media_root_sector_start;
-        printf("  mounted — hidden=%lu total=%lu bytes/sec=%lu sec/clus=%lu\n",
-               (unsigned long)s_sd_media.fx_media_hidden_sectors,
-               (unsigned long)s_sd_media.fx_media_total_sectors,
-               (unsigned long)s_sd_media.fx_media_bytes_per_sector,
-               (unsigned long)s_sd_media.fx_media_sectors_per_cluster);
-        printf("  root dir sector = %lu; first bytes:\n", root_lba);
-        const unsigned char *r = (const unsigned char *)s_sd_image + (size_t)root_lba * 512;
-        for (int row = 0; row < 2; row++) {
-            printf("   ");
-            for (int i = 0; i < 16; i++) printf(" %02X", r[row*16+i]);
-            printf("\n");
-        }
-    }
-    strncpy(s_sd_image_path, path, sizeof s_sd_image_path - 1);
-    s_sd_mounted = 1;
-    printf("  mounted %s as SD card\n", path);
+    FX_MEDIA *m = sd_media_media();
+    printf("  mounted %s: %lu sectors x %lu bytes, hidden %lu, %s\n",
+           host_sd_image() ? host_sd_image() : "(blank card)",
+           (unsigned long)m->fx_media_total_sectors,
+           (unsigned long)m->fx_media_bytes_per_sector,
+           (unsigned long)m->fx_media_hidden_sectors,
+           sd_media_read_only() ? "read-only" : "read-write");
     return 0;
 }
 
-/* Unmount: flush FileX, unbind, write the RAM image back to the file so changes
- * persist across runs. */
 static void sd_unmount(void) {
-    if (!s_sd_mounted) { printf("  no SD image mounted\n"); return; }
-    simplefile_unbind_media();
-    fx_media_close(&s_sd_media);
-    FILE *f = fopen(s_sd_image_path, "wb");
-    if (f) { fwrite(s_sd_image, 1, (size_t)s_sd_image_bytes, f); fclose(f);
-             printf("  wrote image back to %s\n", s_sd_image_path); }
-    free(s_sd_image); s_sd_image = NULL;
-    s_sd_mounted = 0;
+    if (!sd_media_is_mounted()) { printf("  no card mounted\n"); return; }
+    /* Flush first: leaving is fx_media_abort (a yank), which drops FileX's dirty
+     * cache. Flushing is what turns 'u' into a clean eject that reaches the file. */
+    if (sd_media_flush() != 0) printf("  warning: flush failed\n");
+    host_sd_set_present(0);
+    sd_settle();
+    printf("  card removed; image written back to %s\n",
+           host_sd_image() ? host_sd_image() : "(none)");
 }
 
 /* ---- REPL state ---- */
@@ -259,21 +134,65 @@ static void show_state(void) {
     printf("IRQ enable   = 0x%04X   pending = 0x%04X\n",
            fpga_irq_enabled(), fpga_irq_pending());
     /*
-     * TODO(port, menu display): once the menu renders into the Atari memory
-     * window, dump a text view of it here instead of (or beside) the register
-     * state. The window is at fake_fpga_atari_ptr(); a menu screen would be an
-     * 40x24 region we can print as ASCII.
+     * The menu display seam is now real: the port draws ATASCII into the Atari
+     * window, and 'v' (show_screen) renders it. 'i' stays as the register view.
      */
+    printf("  type v to see what the Atari is showing\n");
     printf("-------------------------\n\n");
 }
 
+/* ---- display: render the 40x24 Atari text screen the port is drawing ---- */
+
+/* ATASCII screen code -> printable ASCII, the inverse of console_text.c's
+ * toatarichar() plus the ranges a real Atari screen can hold. */
+static char atari_glyph(uint8_t c)
+{
+    if (c == 0)   return ' ';
+    if (c <= 15)  return (char)(c + 32);              /* set-2 punctuation */
+    if (c <= 25)  return (char)('0' + (c - 16));
+    if (c == 26)  return ':';
+    if (c <= 32)  return ' ';
+    if (c <= 58)  return (char)('A' + (c - 33));      /* alternate set A-Z */
+    if (c <= 63)  return ' ';
+    if (c < 91)   return (char)c;                     /* ATASCII @ A-Z */
+    if (c < 97)   return ' ';
+    if (c < 123)  return (char)c;                     /* a-z */
+    return ' ';
+}
+
+static void show_screen(void)
+{
+    const uint8_t *atari = fake_fpga_atari_ptr();
+    uint32_t base = console_screen();
+
+    printf("\n\033[0m+");
+    for (int c = 0; c < CONSOLE_COLS; c++) putchar('-');
+    printf("+\n");
+    for (int r = 0; r < CONSOLE_ROWS; r++) {
+        int inv = 0;
+        putchar('|');
+        for (int c = 0; c < CONSOLE_COLS; c++) {
+            uint8_t v = atari[base + (uint32_t)(r * CONSOLE_COLS + c)];
+            if ((v & 0x80u) && !inv)      { fputs("\033[7m", stdout); inv = 1; }
+            else if (!(v & 0x80u) && inv) { fputs("\033[27m", stdout); inv = 0; }
+            putchar(atari_glyph((uint8_t)(v & 0x7fu)));
+        }
+        if (inv) fputs("\033[27m", stdout);
+        printf("|\n");
+    }
+    printf("\033[0m+");
+    for (int c = 0; c < CONSOLE_COLS; c++) putchar('-');
+    printf("+  Atari 0x%04X\n\n", base);
+}
+
 /* List a directory through the SimpleDir layer — the same API the menu's file
- * selector uses, so this exercises the real port path over the mounted image. */
+ * selector uses, so this exercises the real port path over the mounted card.
+ * No dir_init() here: the arena belongs to the media service, which arms it on
+ * every mount. */
 static void cmd_ls(const char *path) {
-    static char arena[8192];
-    if (dir_init(arena, sizeof arena) != SimpleFile_OK) { printf("  dir_init failed\n"); return; }
+    if (!sd_media_is_mounted()) { printf("  no card mounted\n"); return; }
     struct SimpleDirEntry *e = dir_entries(path);
-    if (!e) { printf("  (empty or not mounted)\n"); return; }
+    if (!e) { printf("  (empty or unreadable)\n"); return; }
     printf("  %s:\n", path);
     for (; e; e = dir_next(e)) {
         printf("    %-20s %s %d\n", dir_filename(e),
@@ -287,8 +206,10 @@ static void show_help(void) {
       "  k <text>   inject keypresses (each char -> KBCODE, press+release)\n"
       "  s <b>      inject console key: start|select|option (physical)\n"
       "  i          show state (registers, matrix, console, irq)\n"
-      "  m <path>   mount a disk-image file as the SD card (blank if missing)\n"
-      "  u          unmount SD image (writes changes back to the file)\n"
+      "  v          show the Atari text screen as the 6502 would see it\n"
+      "  m <path>   insert a card backed by <path> (blank + formatted if missing)\n"
+      "  u          remove the card (flushes, then writes the image back)\n"
+      "  r <0|1>    write-protect tab: 1 = locked, card mounts read-only\n"
       "  l [path]   list a directory on the mounted card (default /)\n"
       "  t <name>   create an empty file on the card (to test the selector)\n"
       "  d <name>   create a directory on the card\n"
@@ -335,29 +256,36 @@ static void handle_line(char *line) {
         else printf("  usage: m <path-to-disk-image>  (created blank if missing)\n");
         break;
     case 'u': sd_unmount(); break;
+    case 'r':
+        /* The tab is only read at mount time, like the real thing. */
+        host_sd_set_wp(*arg == '1');
+        printf("  write-protect tab %s (takes effect on the next insert)\n",
+               *arg == '1' ? "ON" : "OFF");
+        break;
     case 'l': cmd_ls(*arg ? arg : "/"); break;
     case 't':   /* touch: create an empty file on the mounted card */
-        if (!s_sd_mounted) { printf("  mount an image first\n"); break; }
+        if (!sd_media_is_mounted()) { printf("  mount an image first\n"); break; }
         else {
             char fx[256]; size_t j=0;
             for (const char *p=arg; *p && j<sizeof fx-1; p++) fx[j++] = (*p=='/')?'\\':*p;
             fx[j]=0;
-            UINT s = fx_file_create(&s_sd_media, fx);
+            UINT s = fx_file_create(sd_media_media(), fx);
             printf("  create %s: 0x%02X\n", arg, s);
-            fx_media_flush(&s_sd_media);
+            sd_media_flush();
         }
         break;
     case 'd':   /* mkdir on the mounted card */
-        if (!s_sd_mounted) { printf("  mount an image first\n"); break; }
+        if (!sd_media_is_mounted()) { printf("  mount an image first\n"); break; }
         else {
             char fx[256]; size_t j=0;
             for (const char *p=arg; *p && j<sizeof fx-1; p++) fx[j++] = (*p=='/')?'\\':*p;
             fx[j]=0;
-            UINT s = fx_directory_create(&s_sd_media, fx);
+            UINT s = fx_directory_create(sd_media_media(), fx);
             printf("  mkdir %s: 0x%02X\n", arg, s);
-            fx_media_flush(&s_sd_media);
+            sd_media_flush();
         }
         break;
+    case 'v': show_screen(); break;
     case 'h': show_help(); break;
     case 'q': g_quit = 1; break;
     default:  printf("  ? '%c' - type h for help\n", cmd); break;
@@ -365,18 +293,48 @@ static void handle_line(char *line) {
 }
 
 
-/* Read a line from stdin, retrying on EINTR. The ThreadX Linux port drives its
- * tick from a POSIX interval timer (SIGALRM), which interrupts blocking reads;
- * without this retry, fgets returns NULL on the first tick and the REPL exits
- * immediately (that's the "quits straight away" bug). Returns NULL only on real
- * EOF or error. */
-static char *repl_getline(char *buf, int cap) {
+/*
+ * Non-blocking stdin, read one byte at a time into a line accumulator.
+ *
+ * A ThreadX Linux thread must never sit in a blocking syscall. The port
+ * suspends and resumes kernel threads with signals, and a thread parked inside
+ * read() stops the tick from advancing: every tx_thread_sleep in the system
+ * then hangs and the port's threads freeze (observed: the menu thread drew one
+ * frame and never woke, and an injected keypress never reached the matrix).
+ * So stdin is O_NONBLOCK and the REPL waits with tx_thread_sleep — the only
+ * wait the kernel understands. (The old fgets + EINTR retry looked like a fix
+ * for the "quits straight away" bug but starved the kernel the same way.)
+ */
+static void repl_stdin_nonblock(void)
+{
+    int fl = fcntl(0, F_GETFL, 0);
+    if (fl >= 0) fcntl(0, F_SETFL, fl | O_NONBLOCK);
+}
+
+/* 1 = a line is in buf, 0 = nothing yet, -1 = EOF/error. */
+static int repl_tryline(char *buf, int cap)
+{
+    static char   acc[256];
+    static size_t n;
+
     for (;;) {
-        errno = 0;
-        char *r = fgets(buf, cap, stdin);
-        if (r) return r;
-        if (errno == EINTR) { clearerr(stdin); continue; }  /* signal, retry */
-        return NULL;                                        /* real EOF/error */
+        char c;
+        ssize_t r = read(0, &c, 1);
+        if (r == 1) {
+            if (c == '\n') {
+                size_t l = (n < (size_t)cap - 1) ? n : (size_t)cap - 1;
+                memcpy(buf, acc, l);
+                buf[l] = 0;
+                n = 0;
+                return 1;
+            }
+            if (n < sizeof acc - 1) acc[n++] = c;
+            continue;
+        }
+        if (r == 0)  return -1;                                  /* EOF */
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+        if (errno == EINTR) continue;
+        return -1;
     }
 }
 
@@ -393,11 +351,14 @@ static void repl_entry(ULONG arg) {
     printf("\n=== TonnereXL interactive host ===\n");
     show_help();
 
+    repl_stdin_nonblock();
     char line[256];
+    printf("txl> "); fflush(stdout);
     while (!g_quit) {
-        printf("txl> "); fflush(stdout);
-        if (!repl_getline(line, sizeof line)) break;   /* real EOF only */
-        handle_line(line);
+        int r = repl_tryline(line, sizeof line);
+        if (r == 1)      { handle_line(line); printf("txl> "); fflush(stdout); }
+        else if (r < 0)  break;                     /* real EOF only */
+        else             tx_thread_sleep(5);        /* idle: yield, do not spin */
     }
     printf("bye\n");
     exit(0);

@@ -2,19 +2,14 @@
  * test_fpga_bus.c — exercises the v0.2 fpga_bus fake backend (contract model):
  * flat 16-bit registers, typed machine-control, keyboard matrix + shadow,
  * console inject/phys split, joysticks, paddles, freezer, W1C IRQ controller,
- * bounded Atari copies, and SIO FIFOs.
+ * bounded Atari copies (word and real byte access), the custom-chip mirror
+ * slot, banked aperture data, and SIO FIFOs.
  */
 #include "fpga_bus.h"
+#include "fpga_bus_fake.h"
 #include "test_harness.h"
 #include <stdint.h>
-
-/* test-only hooks from the fake */
-void   fake_fpga_inject_rx(const uint8_t *data, size_t n);
-size_t fake_fpga_drain_tx(uint8_t *out, size_t max);
-void   fake_fpga_raise_irq(uint16_t bits);
-void   fake_fpga_set_console_phys(uint16_t bits);
-uint16_t fake_fpga_get_reg(enum fpga_reg_index idx);
-void   fake_fpga_set_reg(enum fpga_reg_index idx, uint16_t v);
+#include <string.h>
 
 static void test_identity(void) {
     CHECK(fpga_bus_init() == FPGA_OK);
@@ -244,6 +239,95 @@ static void test_adc_stream_regs(void) {
     CHECK_EQ_U32(REG_AUDIO_ADC3 - REG_AUDIO_ADC0, 3);
 }
 
+/* Real byte access: a single-byte write must leave the other half of the
+ * halfword alone. On hardware this is the FSMC byte lane (NBL + ACTION_ADDR_L)
+ * becoming an 8-bit DMA write; an RMW would instead READ a write-only custom
+ * chip register, so this is the property the freeze port depends on. */
+static void test_atari_byte_access(void) {
+    uint8_t v = 0;
+    CHECK(fpga_atari_write8(0xd01a, 0xe0) == FPGA_OK);
+    CHECK(fpga_atari_read8(0xd01a, &v) == FPGA_OK && v == 0xe0);
+
+    /* neighbour in the same halfword must survive */
+    uint8_t pair[2] = { 0x11, 0x22 };
+    CHECK(fpga_atari_write(0xd01a, pair, 2) == FPGA_OK);
+    CHECK(fpga_atari_write8(0xd01a, 0x33) == FPGA_OK);
+    CHECK(fpga_atari_read8(0xd01b, &v) == FPGA_OK && v == 0x22);
+    CHECK(fpga_atari_read8(0xd01a, &v) == FPGA_OK && v == 0x33);
+
+    /* odd-length block copy: head and tail are byte writes, not RMW */
+    uint8_t three[3] = { 0xaa, 0xbb, 0xcc };
+    CHECK(fpga_atari_write(0x1001, three, 3) == FPGA_OK);
+    CHECK(fpga_atari_read8(0x1000, &v) == FPGA_OK && v == 0x00);
+    CHECK(fpga_atari_read8(0x1004, &v) == FPGA_OK && v == 0x00);
+    CHECK(fpga_atari_read8(0x1003, &v) == FPGA_OK && v == 0xcc);
+
+    CHECK(fpga_atari_fill8(0x0c40, 0x00, 1024) == FPGA_OK);
+    CHECK(fpga_atari_read8(0x0c40, &v) == FPGA_OK && v == 0x00);
+
+    /* bounds */
+    CHECK(fpga_atari_write8(FPGA_WIN_ATARI_BYTES, 0) == FPGA_ERR_RANGE);
+    CHECK(fpga_atari_read8(FPGA_WIN_ATARI_BYTES, &v) == FPGA_ERR_RANGE);
+    CHECK(fpga_atari_fill8(0xfffe, 0, 3) == FPGA_ERR_RANGE);
+}
+
+/* The mirror slot is the only readable view of the custom chips; it is
+ * read-only, so there is no write path to test — only that reads land in the
+ * mirror and never in the live window. */
+static void test_atari_mirror(void) {
+    fake_fpga_set_mirror8(0xd01a, 0x2e);
+    fake_fpga_set_mirror8(0xd012, 0x3e);   /* colour the menu writes */
+    uint8_t v = 0;
+    CHECK(fpga_atari_mirror_read8(0xd01a, &v) == FPGA_OK && v == 0x2e);
+    CHECK(fpga_atari_mirror_read8(0xd01a, NULL) == FPGA_ERR_RANGE);
+
+    uint8_t gtia[0x20];
+    CHECK(fpga_atari_mirror_read(0xd000, gtia, sizeof gtia) == FPGA_OK);
+    CHECK(gtia[0x1a] == 0x2e && gtia[0x12] == 0x3e);
+
+    /* live window and mirror are separate address spaces */
+    CHECK(fpga_atari_read8(0xd01a, &v) == FPGA_OK && v != 0x2e);
+    CHECK(fpga_atari_mirror_read(0xfffe, gtia, 3) == FPGA_ERR_RANGE);
+}
+
+/* Banked aperture data: the freeze store lives here, so a write and a read at
+ * the same window offset must be the same byte, and the extension register
+ * must follow the request (it is write-only on hardware, hence shadowed). */
+static void test_aperture_data(void) {
+    const uint32_t store_phys = 0x450000u / 2u;  /* SDRAM+0x450000, word address */
+    uint8_t out[4] = {0}, in[4] = { 0xde, 0xad, 0xbe, 0xef };
+
+    uint32_t off = fpga_aperture_seek(1, store_phys);
+    CHECK(off == 0x450000);
+    CHECK(fpga_aperture_get_ext(1) == 0x00);       /* SDRAM block 0 */
+    CHECK(fpga_aperture_write(1, off, in, 4) == FPGA_OK);
+    CHECK(fpga_aperture_read(1, off, out, 4) == FPGA_OK);
+    CHECK(memcmp(out, in, 4) == 0);
+
+    /* a different SDRAM block re-banks the extension register */
+    CHECK(fpga_aperture_seek(1, 0x400000u) == 0);
+    CHECK(fpga_aperture_get_ext(1) == 0x01);
+
+    uint8_t v = 0;
+    CHECK(fpga_aperture_write8(1, off + 4, 0x5a) == FPGA_OK);
+    CHECK(fpga_aperture_read8(1, off + 4, &v) == FPGA_OK && v == 0x5a);
+    CHECK(fpga_aperture_read8(1, off + 4, NULL) == FPGA_ERR_RANGE);
+
+    CHECK(fpga_aperture_fill8(1, off + 8, 0xa5, 8) == FPGA_OK);
+    CHECK(fpga_aperture_read8(1, off + 15, &v) == FPGA_OK && v == 0xa5);
+
+    /* the two apertures are different windows */
+    CHECK(fpga_aperture_write(2, 0, in, 4) == FPGA_OK);
+    CHECK(fpga_aperture_read(1, 0, out, 4) == FPGA_OK);
+    CHECK(memcmp(out, "\0\0\0\0", 4) == 0);
+
+    /* bounds: aperture 1 is 8 MB, aperture 2 is 7 MB */
+    CHECK(fpga_aperture_write(1, FPGA_WIN_APERTURE1_BYTES - 1, in, 2) == FPGA_ERR_RANGE);
+    CHECK(fpga_aperture_write(2, FPGA_WIN_APERTURE2_BYTES, in, 1) == FPGA_ERR_RANGE);
+    CHECK(fpga_aperture_read(2, FPGA_WIN_APERTURE2_BYTES - 3, out, 4) == FPGA_ERR_RANGE);
+    CHECK(fpga_aperture_seek(2, 0x380000u) == 0xFFFFFFFFu);
+}
+
 void run_fpga_bus_tests(void) {
     RUN(test_identity);
     RUN(test_reg_roundtrip);
@@ -256,6 +340,9 @@ void run_fpga_bus_tests(void) {
     RUN(test_freezer);
     RUN(test_irq_controller);
     RUN(test_atari_copy_even_odd);
+    RUN(test_atari_byte_access);
+    RUN(test_atari_mirror);
+    RUN(test_aperture_data);
     RUN(test_sio_fifo);
     RUN(test_adc_stream_regs);
 }

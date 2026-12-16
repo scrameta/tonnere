@@ -3,10 +3,17 @@
  *
  * Linux/host backend AND the oracle for unit tests. Models the v0.2 contract:
  * flat 16-bit registers, W1C interrupt controller, CONSOLE inject/phys split,
- * SIO FIFOs, and the 64 KB Atari window. No half-composition anywhere.
+ * SIO FIFOs, the 64 KB Atari window, the custom-chip mirror slot and the two
+ * banked RAM apertures. No half-composition anywhere.
+ *
+ * The aperture windows are modelled window-local (offset in the window maps to
+ * the same byte of the model buffer regardless of the extension register),
+ * which is what a caller sees as long as it reads back with the extension it
+ * wrote. Test hooks in fpga_bus_fake.h expose the buffers directly.
  */
 #include "fpga_bus.h"
 #include <string.h>
+#include <stdlib.h>
 
 #if defined(FPGA_BUS_FAKE)
 
@@ -14,6 +21,7 @@ typedef struct {
     uint16_t reg[REG_COUNT];
     uint16_t sio[SIO_COUNT];
     uint8_t  atari[FPGA_WIN_ATARI_BYTES];
+    uint8_t  mirror[FPGA_WIN_ATARI_BYTES];  /* slot 001: custom-chip writes */
 
     /* keyboard shadow (64 bits) */
     uint16_t kbd_shadow[4];
@@ -29,13 +37,20 @@ typedef struct {
     uint8_t  rx_fifo[256]; uint32_t rx_head, rx_tail;
     uint8_t  tx_fifo[256]; uint32_t tx_head, tx_tail;
     uint16_t framing_errors;
+
+    /* Banked aperture windows, allocated on first use (8 MB / 7 MB). */
+    uint8_t *ap[2];
 } fake_t;
 
 static fake_t g;
 
 /* ---- lifecycle ---- */
 fpga_status_t fpga_bus_init(void) {
+    uint8_t *keep_ap[2];
+    /* Aperture buffers outlive a re-init: tests re-init between suites. */
+    keep_ap[0] = g.ap[0]; keep_ap[1] = g.ap[1];
     memset(&g, 0, sizeof g);
+    g.ap[0] = keep_ap[0]; g.ap[1] = keep_ap[1];
     g.reg[REG_IFACE_MAGIC]   = FPGA_IFACE_MAGIC;
     g.reg[REG_IFACE_VERSION] = FPGA_IFACE_VERSION;
     if (fpga_iface_magic() != FPGA_IFACE_MAGIC) return FPGA_ERR_MAGIC;
@@ -148,14 +163,67 @@ void fpga_freeze_data_ctrl(uint8_t data, int rd, int wr, int match) {
 }
 
 /* ---- Atari window ---- */
+static uint8_t *ap_buf(int i) {
+    uint32_t bytes = i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES;
+    if (!g.ap[i]) g.ap[i] = (uint8_t *)calloc(1, bytes);
+    return g.ap[i];
+}
+
+/* $D000-$D7FF is the custom-chip hole. The RTL keeps a shadow of every write
+ * there (fixed-region slot 001) no matter who did the writing, so the fake does
+ * the same: a restore that pokes GTIA/POKEY/ANTIC must be readable back through
+ * fpga_atari_mirror_read8(), or the freeze round trip cannot be tested. */
+#define FAKE_IO_LO 0xD000u
+#define FAKE_IO_HI 0xD800u
+static void mirror_io_writes(uint32_t off, const uint8_t *src, size_t len) {
+    if (len == 0 || off >= FAKE_IO_HI || off + len <= FAKE_IO_LO) return;
+    uint32_t s = (off < FAKE_IO_LO) ? (FAKE_IO_LO - off) : 0u;
+    size_t   n = len - s;
+    if (off + s + n > FAKE_IO_HI) n = FAKE_IO_HI - (off + s);
+    memcpy(&g.mirror[off + s], &src[s], n);
+}
+
 fpga_status_t fpga_atari_write(uint32_t off, const void *src, size_t len) {
     if (off > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - off) return FPGA_ERR_RANGE;
     memcpy(&g.atari[off], src, len);
+    mirror_io_writes(off, (const uint8_t *)src, len);
     return FPGA_OK;
 }
 fpga_status_t fpga_atari_read(uint32_t off, void *dst, size_t len) {
     if (off > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - off) return FPGA_ERR_RANGE;
     memcpy(dst, &g.atari[off], len);
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_write8(uint32_t addr, uint8_t value) {
+    if (addr >= FPGA_WIN_ATARI_BYTES) return FPGA_ERR_RANGE;
+    g.atari[addr] = value;
+    if (addr >= FAKE_IO_LO && addr < FAKE_IO_HI) g.mirror[addr] = value;
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_read8(uint32_t addr, uint8_t *out) {
+    if (addr >= FPGA_WIN_ATARI_BYTES || !out) return FPGA_ERR_RANGE;
+    *out = g.atari[addr];
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_fill8(uint32_t addr, uint8_t value, size_t len) {
+    if (addr > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - addr) return FPGA_ERR_RANGE;
+    memset(&g.atari[addr], value, len);
+    if (addr < FAKE_IO_HI && addr + len > FAKE_IO_LO) {
+        uint32_t s = (addr < FAKE_IO_LO) ? (FAKE_IO_LO - addr) : 0u;
+        size_t   n = len - s;
+        if (addr + s + n > FAKE_IO_HI) n = FAKE_IO_HI - (addr + s);
+        memset(&g.mirror[addr + s], value, n);
+    }
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_mirror_read8(uint32_t addr, uint8_t *out) {
+    if (addr >= FPGA_WIN_ATARI_BYTES || !out) return FPGA_ERR_RANGE;
+    *out = g.mirror[addr];
+    return FPGA_OK;
+}
+fpga_status_t fpga_atari_mirror_read(uint32_t addr, void *dst, size_t len) {
+    if (addr > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - addr) return FPGA_ERR_RANGE;
+    memcpy(dst, &g.mirror[addr], len);
     return FPGA_OK;
 }
 
@@ -198,10 +266,15 @@ void fake_fpga_set_console_phys(uint16_t bits){ g.console_phys = bits; }
 uint16_t fake_fpga_get_reg(enum fpga_reg_index idx){ return g.reg[idx]; }
 void fake_fpga_set_reg(enum fpga_reg_index idx, uint16_t v){ g.reg[idx]=v; }
 const uint8_t* fake_fpga_atari_ptr(void){ return g.atari; }
-
-#endif /* FPGA_BUS_FAKE */
+uint8_t* fake_fpga_mirror_ptr(void){ return g.mirror; }
+void fake_fpga_set_mirror8(uint32_t addr, uint8_t v){
+    if (addr < FPGA_WIN_ATARI_BYTES) g.mirror[addr] = v;
+}
+uint8_t* fake_fpga_aperture_ptr(int aperture){ return ap_buf(aperture == 2 ? 1 : 0); }
 
 /* ---- RAM apertures ---- */
+/* Window-local: the extension is recorded so get_ext/phys_base answer like the
+ * hardware, but data lands in the window buffer either way. */
 void fpga_aperture_set_ext(int aperture, uint8_t ext) {
     fpga_reg_write(aperture == 2 ? REG_APERTURE2_EXT : REG_APERTURE1_EXT, ext);
 }
@@ -211,3 +284,48 @@ uint8_t fpga_aperture_get_ext(int aperture) {
 uint32_t fpga_aperture_phys_base(int aperture) {
     return ((uint32_t)fpga_aperture_get_ext(aperture)) << 22;
 }
+uint32_t fpga_aperture_seek(int aperture, uint32_t phys_word) {
+    int i = (aperture == 2) ? 1 : 0;
+    uint32_t limit_words = (i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES) / 2u;
+    uint32_t off_word = phys_word & 0x3FFFFFu;
+    fpga_aperture_set_ext(aperture, (uint8_t)(phys_word >> 22));
+    if (off_word >= limit_words) return 0xFFFFFFFFu;
+    return off_word * 2u;
+}
+
+static fpga_status_t ap_access(int aperture, uint32_t off, uint8_t *buf,
+                               size_t len, int to_fpga) {
+    int i = (aperture == 2) ? 1 : 0;
+    uint32_t limit = i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES;
+    if (off > limit || len > limit - off) return FPGA_ERR_RANGE;
+    uint8_t *b = ap_buf(i);
+    if (!b) return FPGA_ERR_STATE;
+    if (to_fpga) memcpy(&b[off], buf, len);
+    else memcpy(buf, &b[off], len);
+    return FPGA_OK;
+}
+fpga_status_t fpga_aperture_write(int aperture, uint32_t off, const void *src, size_t len) {
+    return ap_access(aperture, off, (uint8_t *)src, len, 1);
+}
+fpga_status_t fpga_aperture_read(int aperture, uint32_t off, void *dst, size_t len) {
+    return ap_access(aperture, off, (uint8_t *)dst, len, 0);
+}
+fpga_status_t fpga_aperture_write8(int aperture, uint32_t off, uint8_t value) {
+    return ap_access(aperture, off, &value, 1, 1);
+}
+fpga_status_t fpga_aperture_read8(int aperture, uint32_t off, uint8_t *out) {
+    if (!out) return FPGA_ERR_RANGE;
+    return ap_access(aperture, off, out, 1, 0);
+}
+fpga_status_t fpga_aperture_fill8(int aperture, uint32_t off, uint8_t value, size_t len) {
+    int i = (aperture == 2) ? 1 : 0;
+    uint32_t limit = i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES;
+    if (off > limit || len > limit - off) return FPGA_ERR_RANGE;
+    uint8_t *b = ap_buf(i);
+    if (!b) return FPGA_ERR_STATE;
+    memset(&b[off], value, len);
+    return FPGA_OK;
+}
+
+#endif /* FPGA_BUS_FAKE */
+

@@ -95,9 +95,44 @@ uint8_t fpga_aperture_get_ext(int aperture);
 /* Convenience: physical word address currently reachable at window offset 0. */
 uint32_t fpga_aperture_phys_base(int aperture);
 
-/* ---- Atari memory window (bounded, direct FSMC indexing) ---- */
+/* Data access through an aperture. `off` is a byte offset inside the window
+ * (8 MB / 7 MB) and the caller owns the banking: set the extension first, with
+ * fpga_aperture_seek() or fpga_aperture_set_ext(). Each data call re-asserts
+ * the shadowed extension inside the bus lock, so a seek()+data pair cannot be
+ * re-banked by another thread in between — but two consumers using one aperture
+ * for different regions still fight, so give each long-lived consumer its own
+ * aperture. */
+fpga_status_t fpga_aperture_write8(int aperture, uint32_t off, uint8_t value);
+fpga_status_t fpga_aperture_read8(int aperture, uint32_t off, uint8_t *out);
+fpga_status_t fpga_aperture_fill8(int aperture, uint32_t off, uint8_t value, size_t len);
+fpga_status_t fpga_aperture_write(int aperture, uint32_t off, const void *src, size_t len);
+fpga_status_t fpga_aperture_read(int aperture, uint32_t off, void *dst, size_t len);
+/* Bank `aperture` so window offset 0 lands on `phys_word` (the FPGA's 22-bit
+ * word address space, high bits going into the extension register) and return
+ * the window byte offset for it, or 0xFFFFFFFF if it is outside the window. */
+uint32_t fpga_aperture_seek(int aperture, uint32_t phys_word);
+
+/* ---- Atari memory window (bounded, direct FSMC indexing) ----
+ * Byte access only, both directions: this window has no 16-bit cycle (the Atari
+ * is an 8-bit machine, and the RTL answers every read with one byte repeated on
+ * both lanes). See contract §8. */
 fpga_status_t fpga_atari_write(uint32_t off, const void *src, size_t len);
 fpga_status_t fpga_atari_read(uint32_t off, void *dst, size_t len);
+
+/* Single-byte access to the live Atari address space. Use these for the
+ * custom-chip registers ($D0xx/$D2xx/$D4xx), where reading has bus side effects
+ * and a halfword write would hit the neighbouring register; the block calls
+ * above issue the same byte cycles throughout. */
+fpga_status_t fpga_atari_write8(uint32_t addr, uint8_t value);
+fpga_status_t fpga_atari_read8(uint32_t addr, uint8_t *out);
+fpga_status_t fpga_atari_fill8(uint32_t addr, uint8_t value, size_t len);
+
+/* Read-only custom-chip write mirror (fixed-region slot 001, indexed by Atari
+ * address). The only way to read back what the 6502 wrote to GTIA, POKEY and
+ * ANTIC; reading the live window instead has bus side effects. See
+ * FPGA_WIN_ATARI_MIRROR in fpga_bus_map.h for the RTL status. */
+fpga_status_t fpga_atari_mirror_read8(uint32_t addr, uint8_t *out);
+fpga_status_t fpga_atari_mirror_read(uint32_t addr, void *dst, size_t len);
 
 /* ---- interrupt controller ---- */
 void     fpga_irq_enable(uint16_t mask);        /* set the enable mask       */
