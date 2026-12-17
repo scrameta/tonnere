@@ -353,14 +353,14 @@ static void test_hotkey_freezes(void)
 
     uint8_t v = 0;
     CHECK(fpga_atari_read8(0x4ABC, &v) == FPGA_OK);
-    CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3)); /* captured and restored */
+    CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3)); /* untouched (no SD card mounted) */
     CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK);
-    CHECK_EQ_U32(v, 0xFF);                      /* diagnostic screen re-installed DL */
+    CHECK_EQ_U32(v, 0xFE);                      /* skipped freeze/DL when no SD card */
     CHECK(menu_status_core_paused());           /* still paused, page still up */
     for (int i = 0; i < 4; i++)
         CHECK_EQ_U32(fake_fpga_get_reg((enum fpga_reg_index)(REG_KBD0 + i)), kbd_before[i]);
 
-    /* F12 runs the settings menu the same way: escape from the top row. */
+    /* F12 runs the settings menu: freeze -> DL -> menu -> restore -> diagnostic DL. */
     static const int script_esc[SCRIPT_MAX][5] = {
         { 0, 0, 0, 1, 0 },
         { -1, 0, 0, 0, 0 },
@@ -372,6 +372,8 @@ static void test_hotkey_freezes(void)
 
     CHECK(fpga_atari_read8(0x4ABC, &v) == FPGA_OK);
     CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3));
+    CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK);
+    CHECK_EQ_U32(v, 0xFF);                      /* diagnostic screen re-installed DL */
 
     /* Normal running Atari (diagnostic page off): F11/F12 pauses the 6502,
      * freezes RAM + PORTB, installs the menu DL, runs the menu, restores RAM +

@@ -9,7 +9,8 @@
  *   A22=1, A22..A19!=1111  -> Aperture 2 (7 MB window)
  *   A22..A19 = 1111        -> Fixed region (1 MB, never banked)
  * Within the fixed region, offset bits A18..A16 pick the slot:
- *   000 -> Atari window,  001 -> Atari register mirror (v0.8, RTL pending),
+ *   000 -> Atari window (64K x 16-bit words = 128 KB; low byte = live Atari
+ *          read/write data, high byte = cached GTIA/POKEY/ANTIC write mirror),
  *   110 -> SIO handler,   111 -> Register file.
  * Each aperture's high physical bits A29..A22 come from an 8-bit extension
  * register (APERTURE1_EXT / APERTURE2_EXT); phys = EXT[7:0] & FSMC_A21..A0.
@@ -36,20 +37,12 @@
 
 /* --- Fixed region slots (byte offsets; never banked) --------------- */
 /* Fixed region = FSMC A22..A19=1111 (word 0x780000 = byte 0xF00000).  */
-/* Slot = offset bits A18..A16: 000 Atari / 001 mirror / 110 SIO / 111 regs. */
-#define FPGA_WIN_ATARI   0x00F00000u   /* slot 000: 64 KB Atari window  */
+/* Slot = offset bits A18..A16: 000 Atari / 110 SIO / 111 regs.        */
+#define FPGA_WIN_ATARI   0x00F00000u   /* slot 000: 64K x 16-bit Atari window (128 KB) */
 #define FPGA_WIN_SIO     0x00FC0000u   /* slot 110: SIO handler         */
 #define FPGA_WIN_REGS    0x00FE0000u   /* slot 111: 16-bit register file*/
 
-/* Slot 001: read-only view of the GTIA/POKEY/ANTIC write mirrors, indexed
- * exactly like the Atari window (byte offset == Atari address). The core keeps
- * these reg files in MEMORY_DATA(15 downto 8) while the live byte is in (7
- * downto 0); slot 001 asks the RTL for the upper half (ATARI_SELECT_HIGH), so it
- * reads back what was written instead of strobing a device with side effects.
- * Decoded in fsmc_adaptor.vhdl; needs hardware confirmation (contract §8). */
-#define FPGA_WIN_ATARI_MIRROR 0x00F20000u
-
-#define FPGA_WIN_ATARI_BYTES  0x10000u /* 64 KB */
+#define FPGA_WIN_ATARI_BYTES  0x10000u /* 64 KB Atari logical address space */
 
 /* Aperture window sizes in bytes (aperture 1 = 8 MB, aperture 2 = 7 MB). */
 #define FPGA_WIN_APERTURE1_BYTES 0x800000u
@@ -59,22 +52,18 @@
 #define FPGA_REG_ADDR(idx) \
     ((volatile uint16_t *)(FPGA_BUS_BASE + FPGA_WIN_REGS + ((uint32_t)(idx) * 2u)))
 
-/* There is deliberately no uint16_t view of the Atari window: the Atari is an
- * 8-bit machine, the core answers every read in MEMORY_DATA(7 downto 0), and a
- * halfword write would land on two Atari addresses at once. The RTL does not
- * reject either case — use the byte views below (contract §8). */
-
-/* Real 8-bit views. The FSMC drives NBL for a byte access and the RTL turns
- * that into an 8-bit bus cycle: writes take the lane from ACTION_ADDR_L, reads
- * repeat the answered byte onto both lanes (fsmc_adaptor.vhdl). So these are
- * true single-byte cycles — NOT a read-modify-write of the halfword — valid at
- * any parity. Required for the custom-chip registers: a halfword write to $D01A
- * would also hit $D01B, and a read-modify-write would read a write-only
- * register. */
-#define FPGA_ATARI_ADDR8 \
-    ((volatile uint8_t *)(FPGA_BUS_BASE + FPGA_WIN_ATARI))
-#define FPGA_ATARI_MIRROR_ADDR8 \
-    ((volatile uint8_t *)(FPGA_BUS_BASE + FPGA_WIN_ATARI_MIRROR))
+/* 16-bit word-per-Atari-byte view of the 64 KB Atari address space (contract
+ * v0.9, §8). On STM32F407 16-bit FSMC, NBL[1:0] is always driven low (00) on
+ * reads and HADDR[0] is not wired to the FPGA, so byte-packed addressing cannot
+ * distinguish odd vs even Atari read addresses. Mapping one Atari byte per
+ * 16-bit FSMC word puts the full 16-bit Atari address on FSMC_A[15:0]:
+ *   - Write FPGA_ATARI_WORD[addr] = val: writes low byte (val & 0xFF) to addr.
+ *   - Read  w = FPGA_ATARI_WORD[addr]:
+ *       w & 0xFF         -> live Atari byte at addr (RAM/ROM/PIA/GTIA/POKEY/ANTIC)
+ *       (w >> 8) & 0xFF  -> cached write-only custom-chip register at addr
+ *                           (CACHE_GTIA / CACHE_POKEY / CACHE_ANTIC; 0xFF elsewhere) */
+#define FPGA_ATARI_WORD \
+    ((volatile uint16_t *)(FPGA_BUS_BASE + FPGA_WIN_ATARI))
 
 /* SIO handler register absolute address, given its logical index. */
 #define FPGA_SIO_ADDR(idx) \
