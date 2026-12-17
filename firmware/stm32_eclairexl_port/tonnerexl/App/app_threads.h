@@ -64,6 +64,7 @@ void spi_sd_bringup(void);
  * hardware adapter rather than being a bare step. */
 void drive_service_step(void);
 void pot_reset_service_step(void);
+void fpga_irq_isr_dispatch(void);
 void usbin_service_step(void);
 void menu_service_step(void);
 /* Freeze/restore the Atari through App/freeze.c (menu thread or host REPL,

@@ -25,6 +25,7 @@ void run_sd_media_tests(void);
 void run_console_text_tests(void);
 void run_freeze_tests(void);
 void run_menu_tests(void);
+void run_drive_tests(void);
 
 static TX_THREAD test_thread;
 static UCHAR     test_stack[32*1024];
@@ -49,6 +50,9 @@ static void test_thread_entry(ULONG arg) {
     printf("\n--- freeze snapshot (store + file round trip) ---\n");
     run_freeze_tests();
     run_menu_tests();
+
+    printf("\n--- SIO drive emulator (ATR/XFD/XEX/ATX) ---\n");
+    run_drive_tests();
 
     /* Last: it pauses the fake core and takes over the fake screen memory. */
     printf("\n--- console_text + menu_status (Atari screen path) ---\n");

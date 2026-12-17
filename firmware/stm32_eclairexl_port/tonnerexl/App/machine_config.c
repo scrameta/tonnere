@@ -4,6 +4,7 @@
 #include "machine_config.h"
 
 #include "app_threads.h"
+#include "atari_drive_emulator.h"
 #include "console_text.h"
 #include "fpga_bus.h"
 #include "logger.h"
@@ -282,6 +283,7 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
             }
 #endif
             machine_config_apply_all(0);
+            drive_emulator_on_fpga_reset();
             fpga_irq_clear(0x1Fu);
             fpga_irq_enable(saved_irq_en);
             if (menu_is_active()) {

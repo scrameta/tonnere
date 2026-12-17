@@ -3,6 +3,7 @@
  */
 #include "mainmenu.h"
 
+#include "atari_drive_emulator.h"
 #include "cartridge.h"
 #include "console_text.h"
 #include "fileselector.h"
@@ -15,16 +16,6 @@
 
 #include <stdint.h>
 #include <string.h>
-
-#define DRIVE_NAME_MAX 24u
-#define DRIVE_PATH_MAX 64u
-
-struct drive_slot {
-    char name[DRIVE_NAME_MAX];
-    char path[DRIVE_PATH_MAX];
-};
-
-static struct drive_slot s_drives[MAINMENU_DRIVE_COUNT];
 
 /* Shared scratch SimpleFile buffer for file_selector() / cartridge loading.
  * Kept static to avoid putting ~600-856 bytes on the menu thread stack. */
@@ -54,19 +45,17 @@ static unsigned char to_upper_ascii(unsigned char c)
 
 const char *mainmenu_drive_name(int drive)
 {
-    if (drive < 0 || drive >= MAINMENU_DRIVE_COUNT) return "";
-    return s_drives[drive].name;
+    return drive_mounted_name(drive);
 }
 
 const char *mainmenu_drive_path(int drive)
 {
-    if (drive < 0 || drive >= MAINMENU_DRIVE_COUNT) return "";
-    return s_drives[drive].path;
+    return drive_mounted_path(drive);
 }
 
 void mainmenu_clear_drives(void)
 {
-    memset(s_drives, 0, sizeof(s_drives));
+    drive_eject_all();
 }
 
 /* =========================================================================
@@ -261,12 +250,15 @@ static void pick_drive_image(int drive)
     file_selector_filter = filter_disks;
     file_selector(f);
     if (file_name(f)[0] != '\0') {
-        strncpy(s_drives[drive].name, file_name(f), sizeof(s_drives[drive].name) - 1);
-        s_drives[drive].name[sizeof(s_drives[drive].name) - 1] = '\0';
-        strncpy(s_drives[drive].path, file_path(f), sizeof(s_drives[drive].path) - 1);
-        s_drives[drive].path[sizeof(s_drives[drive].path) - 1] = '\0';
-        log_printf("menu: D%d = %s\r\n", drive + 1, s_drives[drive].path);
+        char path[128];
+        strncpy(path, file_path(f), sizeof(path) - 1u);
+        path[sizeof(path) - 1u] = '\0';
+        /* Close selector's temporary FileX handle BEFORE drive_mount() opens
+         * the same file for write (FileX refuses duplicate write opens). */
         file_close(f);
+        if (drive_mount(drive, path) == 0) {
+            log_printf("menu: D%d = %s\r\n", drive + 1, path);
+        }
     }
 }
 
@@ -293,9 +285,9 @@ static int pick_cart_image(void)
 static void menu_print_drive(void *menu_data, void *user_data)
 {
     int drive = (int)(intptr_t)user_data;
+    const char *name = drive_mounted_name(drive);
     (void)menu_data;
-    console_printf("Drive %d:%s", drive + 1,
-                   s_drives[drive].name[0] ? s_drives[drive].name : "");
+    console_printf("Drive %d:%s", drive + 1, name);
 }
 
 static void menu_print_cart(void *menu_data, void *user_data)
@@ -313,13 +305,10 @@ static int menu_act_drive(void *menu_data, struct menu_input *in, void *user_dat
     if (!in || in->x > 0) {
         pick_drive_image(drive);
     } else if (in->x < 0) {
-        s_drives[drive].name[0] = '\0';
-        s_drives[drive].path[0] = '\0';
+        drive_eject(drive);
         log_printf("menu: D%d ejected\r\n", drive + 1);
     } else if (in->fire && drive != 0) {
-        struct drive_slot tmp = s_drives[drive];
-        s_drives[drive] = s_drives[0];
-        s_drives[0] = tmp;
+        drive_swap(drive, 0);
         log_printf("menu: swapped D%d with D1\r\n", drive + 1);
     }
     return 0;

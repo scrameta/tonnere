@@ -145,13 +145,13 @@ UINT app_main(const app_config_t *cfg) {
      * reset, an old pending would hold the (active-low) line asserted and no
      * fresh falling edge could ever come. */
     fpga_irq_clear(0x1Fu);  /* arg = bits to clear: all five sources */
-    /* Enable the interrupt sources the threads consume. */
-    //fpga_irq_enable((uint16_t)((1u << IRQ_SIO_CMD_BIT) |
-    //                           (1u << IRQ_SIO_RX_BIT) |
-    //                           (1u << IRQ_SIO_TX_BIT) |
-    //                           (1u << IRQ_POT_RESET_LH_BIT) |
-    //                           (1u << IRQ_POT_RESET_HL_BIT)));
-    fpga_irq_enable((uint16_t)((1u << IRQ_POT_RESET_LH_BIT) |
+    /* Enable the interrupt sources the threads consume:
+     *  - SIO CMD + RX -> wake drive thread via g_fpga_events
+     *  - POT_RESET LH + HL -> inline paddle clamp/release in EXTI ISR
+     * (SIO_TX empty IRQ stays masked: TX FIFO is 256 B and polled on send.) */
+    fpga_irq_enable((uint16_t)((1u << IRQ_SIO_CMD_BIT) |
+                               (1u << IRQ_SIO_RX_BIT) |
+                               (1u << IRQ_POT_RESET_LH_BIT) |
                                (1u << IRQ_POT_RESET_HL_BIT)));
     /* Breadcrumb: en must read 0018; pend!=0 here means the FPGA already
      * latched POT edges (line pulls LOW now — active-low open-drain, so the

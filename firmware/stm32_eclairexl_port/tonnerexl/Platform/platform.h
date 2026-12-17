@@ -71,6 +71,12 @@ void platform_log_putc(char c);
 struct sd_media_hw;
 const struct sd_media_hw *platform_sd_media_hw(void);
 
+/* Microsecond timing for SIO protocol delays (T2/T3/T5) and ATX disk angular
+ * timing. On STM32 this uses the Cortex-M4 DWT cycle counter; on host it uses
+ * a fast virtual clock so unit tests do not sleep in real time. */
+void     platform_delay_us(uint32_t us);
+uint32_t platform_time_us(void);
+
 #ifdef __cplusplus
 }
 #endif

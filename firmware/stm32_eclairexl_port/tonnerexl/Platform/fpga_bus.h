@@ -140,11 +140,19 @@ void     fpga_irq_clear(uint16_t bits);         /* clear the given bits (W0C: FP
 
 /* ---- SIO UART ---- */
 int      fpga_sio_rx_empty(void);
+uint16_t fpga_sio_rx_count(void);
+int      fpga_sio_tx_empty(void);
 int      fpga_sio_tx_full(void);
 uint16_t fpga_sio_tx_count(void);
 int      fpga_sio_getc(uint8_t *out);
+/* Read the full 15-bit RX FIFO word from sio_handler:
+ *   bits  7:0 = received byte
+ *   bits 14:8 = command byte counter (1..5 during SIO_COMMAND=0, 5 again on
+ *               the sio_command_rising sentinel word, 0 for data frames). */
+int      fpga_sio_getw(uint16_t *out);
 int      fpga_sio_putc(uint8_t c);
 void     fpga_sio_set_divisor(uint8_t div);
+uint8_t  fpga_sio_get_rx_divisor(void);
 uint16_t fpga_sio_framing_errors(void);
 
 #ifdef __cplusplus

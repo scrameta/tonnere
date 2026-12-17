@@ -51,4 +51,9 @@ void adc_dma_paddle_pins_release(void) { }
  * card whose presence / write-protect / init-failure are settable. */
 const sd_media_hw_t *platform_sd_media_hw(void) { return sd_media_hw_host(); }
 
+/* Fast virtual microsecond clock for host unit tests (no real sleeps). */
+static uint32_t s_host_time_us;
+void platform_delay_us(uint32_t us) { s_host_time_us += us; }
+uint32_t platform_time_us(void) { return s_host_time_us; }
+
 #endif

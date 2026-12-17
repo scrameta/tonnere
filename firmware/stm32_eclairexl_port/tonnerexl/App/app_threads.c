@@ -9,6 +9,7 @@
  * with the Linux build, whose hardware comes from platform_sd_media_hw().
  */
 #include "app_threads.h"
+#include "atari_drive_emulator.h"
 #include "fpga_bus.h"
 #include "logger.h"
 #include "machine_config.h"
@@ -32,7 +33,7 @@ static uint8_t s_sd_dir_arena[SD_MEDIA_DIR_ARENA] __attribute__((aligned(4)));
 
 static TX_THREAD t_drive, t_usbin, t_sdlife, t_menu, t_boot;
 
-#define STACK_DRIVE  (2*1024)
+#define STACK_DRIVE  (3*1024)   /* FileX sector reads/writes inside drive thread */
 #define STACK_USBIN  (2*1024)
 #define STACK_SDLIFE (4*1024)   /* FileX calls can be stack-hungry */
 #define STACK_MENU   (3*1024)
@@ -56,9 +57,10 @@ void drive_thread_entry(ULONG arg) {
     (void)arg;
     for (;;) {
         ULONG flags = 0;
-        /* Highest priority: wake on SIO command or UART RX from the FPGA IRQ. */
+        /* Highest priority: wake immediately on SIO command/RX IRQ, with a
+         * 100 ms fallback wake so any byte queued before EXTI init is drained. */
         tx_event_flags_get(&g_fpga_events, EVT_SIO_CMD | EVT_SIO_RX,
-                           TX_OR_CLEAR, &flags, TX_WAIT_FOREVER);
+                           TX_OR_CLEAR, &flags, 10);
         drive_service_step();
     }
 }
@@ -222,6 +224,7 @@ UINT app_threads_create(TX_BYTE_POOL *pool) {
     if (st) { log_printf("queue_create failed: %u\r\n", st); return st; }
 
     machine_config_init();
+    drive_emulator_init();
     menu_input_init();
 
     st = tx_byte_allocate(pool, &sp, STACK_DRIVE, TX_NO_WAIT);

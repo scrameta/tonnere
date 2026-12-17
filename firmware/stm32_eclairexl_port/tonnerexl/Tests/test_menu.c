@@ -16,6 +16,7 @@
  * events hangs rather than fails.
  */
 #include "app_threads.h"       /* menu_service_step */
+#include "atari_drive_emulator.h"
 #include "cartridge.h"
 #include "console_text.h"
 #include "fileselector.h"
@@ -636,9 +637,19 @@ static void test_mainmenu_devices_and_cart(void)
     CHECK(sd_media_is_mounted());
     file_selector_set_dir("/");
 
-    /* Populate RAM disk with two ATR disks and one CAR cart. */
-    CHECK(file_create("/A_DISK.ATR", f) == SimpleFile_OK); file_close(f);
-    CHECK(file_create("/B_DISK.ATR", f) == SimpleFile_OK); file_close(f);
+    /* Populate RAM disk with two valid ATR disks and one CAR cart. */
+    uint8_t atr_hdr[16];
+    memset(atr_hdr, 0, sizeof(atr_hdr));
+    atr_hdr[0] = 0x96u; atr_hdr[1] = 0x02u; /* ATR magic 0x0296 */
+    atr_hdr[2] = 0x80u; atr_hdr[3] = 0x00u; /* 128 paragraphs (2 KB) */
+    atr_hdr[4] = 0x80u; atr_hdr[5] = 0x00u; /* 128-byte sectors */
+    int wr = 0;
+    CHECK(file_create("/A_DISK.ATR", f) == SimpleFile_OK);
+    CHECK(file_write(f, atr_hdr, 16, &wr) == SimpleFile_OK && wr == 16);
+    file_close(f);
+    CHECK(file_create("/B_DISK.ATR", f) == SimpleFile_OK);
+    CHECK(file_write(f, atr_hdr, 16, &wr) == SimpleFile_OK && wr == 16);
+    file_close(f);
     write_car_file("/MYCART.CAR", 1, 8192, 0x77, 0);
 
     /* Drive 1: Right -> selector -> pick A_DISK.ATR (first ATR)
@@ -684,6 +695,7 @@ void run_menu_tests(void)
                            18, 18, TX_NO_TIME_SLICE, TX_AUTO_START) == TX_SUCCESS);
     menu_input_init();
     machine_config_init();
+    drive_emulator_init();
     sd_media_attach(sd_media_hw_host(), s_arena, ARENA_BYTES, &s_events);
     menu_status_enable(0);
 

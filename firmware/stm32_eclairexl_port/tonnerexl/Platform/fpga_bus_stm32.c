@@ -209,11 +209,19 @@ uint16_t fpga_irq_pending(void)         { return rd(REG_IRQ_PENDING); }
 void     fpga_irq_clear(uint16_t bits)  { wr(REG_IRQ_CLEAR, (uint16_t)(~bits & 0x1F)); } /* W0C keep-mask */
 
 int fpga_sio_rx_empty(void) { return (urd(SIO_RX_FIFO) & SIO_FIFO_EMPTY) != 0; }
+uint16_t fpga_sio_rx_count(void) { return urd(SIO_RX_FIFO) & SIO_FIFO_COUNT_M; }
+int fpga_sio_tx_empty(void) { return (urd(SIO_TX_FIFO) & SIO_FIFO_EMPTY) != 0; }
 int fpga_sio_tx_full(void)  { return (urd(SIO_TX_FIFO) & SIO_FIFO_FULL) != 0; }
 uint16_t fpga_sio_tx_count(void) { return urd(SIO_TX_FIFO) & SIO_FIFO_COUNT_M; }
-int fpga_sio_getc(uint8_t *out) {
+int fpga_sio_getw(uint16_t *out) {
     if (fpga_sio_rx_empty()) return 0;
-    *out = (uint8_t)(urd(SIO_RX) & 0xffu);
+    *out = (uint16_t)(urd(SIO_RX) & 0x7fffu);
+    return 1;
+}
+int fpga_sio_getc(uint8_t *out) {
+    uint16_t w;
+    if (!fpga_sio_getw(&w)) return 0;
+    *out = (uint8_t)(w & 0xffu);
     return 1;
 }
 int fpga_sio_putc(uint8_t c) {
@@ -222,6 +230,7 @@ int fpga_sio_putc(uint8_t c) {
     return 1;
 }
 void fpga_sio_set_divisor(uint8_t d) { uwr(SIO_DIVISOR, d); }
+uint8_t fpga_sio_get_rx_divisor(void) { return (uint8_t)(urd(SIO_DIVISOR) & 0xffu); }
 uint16_t fpga_sio_framing_errors(void) { return urd(SIO_FRAMING_ERR) & 0x3u; }
 
 /* ---- RAM apertures ---- */

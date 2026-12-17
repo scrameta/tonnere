@@ -33,9 +33,11 @@ typedef struct {
     /* IRQ: pending is separate from the enable mask register */
     uint16_t irq_pending;
 
-    /* SIO FIFOs */
-    uint8_t  rx_fifo[256]; uint32_t rx_head, rx_tail;
-    uint8_t  tx_fifo[256]; uint32_t tx_head, tx_tail;
+    /* SIO FIFOs (RX holds 15-bit words: bits 14:8 = sio_command_count_reg;
+     * TX is 1024 bytes so a full DD sector read fits in a single-thread test). */
+    uint16_t rx_fifo[512];  uint32_t rx_head, rx_tail;
+    uint8_t  tx_fifo[1024]; uint32_t tx_head, tx_tail;
+    uint8_t  rx_divisor;
     uint16_t framing_errors;
 
     /* Banked aperture windows, allocated on first use (8 MB / 7 MB). */
@@ -234,31 +236,63 @@ uint16_t fpga_irq_pending(void)         { return (uint16_t)(g.irq_pending & g.re
 void     fpga_irq_clear(uint16_t bits)  { g.irq_pending &= (uint16_t)~bits; }
 
 /* ---- SIO UART ---- */
-static uint32_t rx_count(void){ return (g.rx_head - g.rx_tail) & 0xffu; }
-static uint32_t tx_count(void){ return (g.tx_head - g.tx_tail) & 0xffu; }
+static uint32_t rx_count(void){ return (g.rx_head - g.rx_tail) & 0x1ffu; }
+static uint32_t tx_count(void){ return (g.tx_head - g.tx_tail) & 0x3ffu; }
 int fpga_sio_rx_empty(void){ return rx_count() == 0; }
-int fpga_sio_tx_full(void){ return tx_count() >= 255u; }
+uint16_t fpga_sio_rx_count(void){ return (uint16_t)rx_count(); }
+int fpga_sio_tx_empty(void){ return tx_count() == 0; }
+int fpga_sio_tx_full(void){ return tx_count() >= 1023u; }
 uint16_t fpga_sio_tx_count(void){ return (uint16_t)tx_count(); }
-int fpga_sio_getc(uint8_t *out){
+int fpga_sio_getw(uint16_t *out){
     if (fpga_sio_rx_empty()) return 0;
-    *out = g.rx_fifo[g.rx_tail & 0xffu]; g.rx_tail++;
+    *out = (uint16_t)(g.rx_fifo[g.rx_tail & 0x1ffu] & 0x7fffu);
+    g.rx_tail++;
+    return 1;
+}
+int fpga_sio_getc(uint8_t *out){
+    uint16_t w;
+    if (!fpga_sio_getw(&w)) return 0;
+    *out = (uint8_t)(w & 0xffu);
     return 1;
 }
 int fpga_sio_putc(uint8_t c){
     if (fpga_sio_tx_full()) return 0;
-    g.tx_fifo[g.tx_head & 0xffu] = c; g.tx_head++;
+    g.tx_fifo[g.tx_head & 0x3ffu] = c; g.tx_head++;
     return 1;
 }
 void fpga_sio_set_divisor(uint8_t d){ g.sio[SIO_DIVISOR] = d; }
+uint8_t fpga_sio_get_rx_divisor(void){ return g.rx_divisor; }
 uint16_t fpga_sio_framing_errors(void){ uint16_t e=g.framing_errors; g.framing_errors=0; return e; }
 
 /* ---- test-only hooks ---- */
 void fake_fpga_inject_rx(const uint8_t *data, size_t n){
-    for (size_t i=0;i<n;i++){ g.rx_fifo[g.rx_head & 0xffu]=data[i]; g.rx_head++; }
+    for (size_t i=0;i<n;i++){ g.rx_fifo[g.rx_head & 0x1ffu]=data[i]; g.rx_head++; }
     g.irq_pending |= (uint16_t)(1u << IRQ_SIO_RX_BIT);
 }
+void fake_fpga_inject_rx_words(const uint16_t *words, size_t n){
+    for (size_t i=0;i<n;i++){ g.rx_fifo[g.rx_head & 0x1ffu]=(uint16_t)(words[i] & 0x7fffu); g.rx_head++; }
+    g.irq_pending |= (uint16_t)(1u << IRQ_SIO_RX_BIT);
+}
+void fake_fpga_inject_sio_cmd(uint8_t dev, uint8_t cmd,
+                              uint8_t aux1, uint8_t aux2, uint8_t chk){
+    /* Matches sio_handler.vhdl: 5 bytes tagged with sio_command_count_reg=1..5,
+     * followed by the 6th sentinel word pushed on sio_command_rising (count=5). */
+    uint16_t words[6] = {
+        (uint16_t)((1u << 8) | dev),
+        (uint16_t)((2u << 8) | cmd),
+        (uint16_t)((3u << 8) | aux1),
+        (uint16_t)((4u << 8) | aux2),
+        (uint16_t)((5u << 8) | chk),
+        (uint16_t)((5u << 8) | chk)
+    };
+    fake_fpga_inject_rx_words(words, 6u);
+    g.irq_pending |= (uint16_t)(1u << IRQ_SIO_CMD_BIT);
+}
+void fake_fpga_set_sio_rx_divisor(uint8_t div){ g.rx_divisor = div; }
+void fake_fpga_set_sio_framing_err(uint16_t err){ g.framing_errors = (uint16_t)(err & 0x3u); }
+uint8_t fake_fpga_get_sio_tx_divisor(void){ return (uint8_t)(g.sio[SIO_DIVISOR] & 0xffu); }
 size_t fake_fpga_drain_tx(uint8_t *out, size_t max){
-    size_t n=0; while(n<max && tx_count()){ out[n++]=g.tx_fifo[g.tx_tail & 0xffu]; g.tx_tail++; }
+    size_t n=0; while(n<max && tx_count()){ out[n++]=g.tx_fifo[g.tx_tail & 0x3ffu]; g.tx_tail++; }
     return n;
 }
 void fake_fpga_raise_irq(uint16_t bits){ g.irq_pending |= bits; }

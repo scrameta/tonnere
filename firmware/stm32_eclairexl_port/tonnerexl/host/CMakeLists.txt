@@ -76,6 +76,8 @@ add_library(tonnerexl_port STATIC
   ${PORT_ROOT}/App/menu_input.c
   ${PORT_ROOT}/App/machine_config.c
   ${PORT_ROOT}/App/cartridge.c
+  ${PORT_ROOT}/App/atx.c
+  ${PORT_ROOT}/App/atari_drive_emulator.c
   ${PORT_ROOT}/App/mainmenu.c
   ${PORT_ROOT}/App/fileutils.c
   ${PORT_ROOT}/App/fileselector.c
@@ -97,6 +99,7 @@ add_executable(host_tests
   ${PORT_ROOT}/Tests/test_console_text.c
   ${PORT_ROOT}/Tests/test_freeze.c
   ${PORT_ROOT}/Tests/test_menu.c
+  ${PORT_ROOT}/Tests/test_drive.c
 )
 target_include_directories(host_tests PRIVATE
   ${PORT_ROOT}/Tests ${PORT_ROOT}/Platform ${PORT_ROOT}/Filesystem ${PORT_ROOT}/App
