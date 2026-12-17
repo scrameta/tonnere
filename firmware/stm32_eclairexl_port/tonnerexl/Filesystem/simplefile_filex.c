@@ -23,6 +23,7 @@
 #include "simplefile.h"
 #include "simpledir.h"
 #include "simplefile_filex.h"
+#include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -310,23 +311,33 @@ enum SimpleFileStatus file_write_flush(void) {
 /* ------------------------------------------------------------------ */
 /* Directory listing into caller-provided arena                        */
 /* ------------------------------------------------------------------ */
+/* Entries are variable-length packed inside the caller's arena (header +
+ * NUL-terminated filename, ~24-32 B for typical Atari names instead of a fixed
+ * 336 B struct). All entries in one listing share s_dir_path, so the directory
+ * prefix is stored once instead of repeated 256 B per entry. Filtered-out
+ * entries are tested on a stack scratch struct before allocating from the
+ * arena, so non-matching files consume zero arena space. */
 struct SimpleDirEntry {
     struct SimpleDirEntry *next;
-    int   is_subdir;
-    int   filesize;
-    char  filename[64];
-    char  path[SF_PATH_MAX];
+    int     filesize;
+    uint8_t is_subdir;
+    char    filename[];   /* flexible array: strlen(name) + 1 bytes */
 };
+
+#define SF_DIR_NAME_MAX 128u
 
 static char  *s_dir_arena;
 static size_t s_dir_arena_cap;
 static size_t s_dir_arena_used;
+static char   s_dir_path[SF_PATH_MAX];
+static char   s_dir_path_tmp[SF_PATH_MAX];
 
 enum SimpleFileStatus dir_init(void *mem, int space) {
     if (!mem || space <= 0) return SimpleFile_FAIL;
     s_dir_arena = (char *)mem;
     s_dir_arena_cap = (size_t)space;
     s_dir_arena_used = 0;
+    s_dir_path[0] = '\0';
     return SimpleFile_OK;
 }
 static void *arena_alloc(size_t n) {
@@ -338,15 +349,46 @@ static void *arena_alloc(size_t n) {
     return p;
 }
 
+static int dir_strcasecmp(const char *a, const char *b) {
+    while (*a && *b) {
+        unsigned char ca = (unsigned char)*a++;
+        unsigned char cb = (unsigned char)*b++;
+        if (ca >= 'a' && ca <= 'z') ca = (unsigned char)(ca - ('a' - 'A'));
+        if (cb >= 'a' && cb <= 'z') cb = (unsigned char)(cb - ('a' - 'A'));
+        if (ca != cb) return (int)ca - (int)cb;
+    }
+    return (int)(unsigned char)*a - (int)(unsigned char)*b;
+}
+
+/* Order: ".." first, then other subdirectories (A-Z), then files (A-Z). */
+static int dir_entry_cmp(const struct SimpleDirEntry *a, const struct SimpleDirEntry *b) {
+    int a_dotdot = a->is_subdir && strcmp(a->filename, "..") == 0;
+    int b_dotdot = b->is_subdir && strcmp(b->filename, "..") == 0;
+    if (a_dotdot != b_dotdot) return b_dotdot - a_dotdot;
+    if (a->is_subdir != b->is_subdir) return (int)b->is_subdir - (int)a->is_subdir;
+    return dir_strcasecmp(a->filename, b->filename);
+}
+
+static void dir_insert_sorted(struct SimpleDirEntry **head, struct SimpleDirEntry *e) {
+    struct SimpleDirEntry **pp = head;
+    while (*pp && dir_entry_cmp(*pp, e) <= 0) {
+        pp = &(*pp)->next;
+    }
+    e->next = *pp;
+    *pp = e;
+}
+
 struct SimpleDirEntry *dir_entries_filtered(char const *dirPath,
                                             int (*filter)(struct SimpleDirEntry *)) {
-    if (!s_media || !s_dir_arena) return NULL;
+    if (!s_media || !s_dir_arena || !dirPath) return NULL;
     char fxpath[SF_PATH_MAX];
     to_filex_path(dirPath, fxpath, sizeof fxpath);
 
     if (!op_acquire()) return NULL;
     s_dir_arena_used = 0;
-    struct SimpleDirEntry *head = NULL, *tail = NULL;
+    strncpy(s_dir_path, dirPath, sizeof(s_dir_path) - 1);
+    s_dir_path[sizeof(s_dir_path) - 1] = '\0';
+    struct SimpleDirEntry *head = NULL;
 
     UINT st = fx_directory_default_set(s_media, fxpath[0] ? fxpath : NULL);
     if (st != FX_SUCCESS) { simplefile_unlock(); return NULL; }
@@ -354,40 +396,49 @@ struct SimpleDirEntry *dir_entries_filtered(char const *dirPath,
     CHAR   name[FX_MAX_LONG_NAME_LEN];
     UINT   attr; ULONG sz;
     UINT   year, month, day, hour, minute, second;
+
+    /* Stack scratch entry for running filter() before committing arena space. */
+    union {
+        struct SimpleDirEntry entry;
+        uint8_t raw[sizeof(struct SimpleDirEntry) + SF_DIR_NAME_MAX];
+    } scratch;
+
     st = fx_directory_first_full_entry_find(s_media, name, &attr, &sz,
                                             &year,&month,&day,&hour,&minute,&second);
     while (st == FX_SUCCESS) {
-        struct SimpleDirEntry *e = (struct SimpleDirEntry *)arena_alloc(sizeof *e);
-        if (!e) break;                       /* arena full: stop gracefully */
-        memset(e, 0, sizeof *e);
-        e->is_subdir = (attr & FX_DIRECTORY) ? 1 : 0;
-        e->filesize  = (int)sz;
-        /* filename must fit its field; skip pathological over-long names */
-        if (strlen(name) >= sizeof e->filename) {
-            st = fx_directory_next_full_entry_find(s_media, name, &attr, &sz,
-                                                   &year,&month,&day,&hour,&minute,&second);
-            continue;
-        }
-        memcpy(e->filename, name, strlen(name) + 1);
-        /* build child path with explicit overflow detection (no silent trunc) */
-        if (!join_path(e->path, sizeof e->path, dirPath, name)) {
-            /* would overflow: skip this entry rather than emit a corrupt path */
-            st = fx_directory_next_full_entry_find(s_media, name, &attr, &sz,
-                                                   &year,&month,&day,&hour,&minute,&second);
-            continue;
-        }
+        int is_vol = (attr & FX_VOLUME) ? 1 : 0;
+        int is_sub = (attr & FX_DIRECTORY) ? 1 : 0;
+        size_t nlen = strlen(name);
 
-        int keep = 1;
-        if (filter) keep = filter(e);
-        if (keep) {
-            if (!head) head = e; else tail->next = e;
-            tail = e;
-        } else {
-            /* reclaim: simplest is to leave allocated; arena is per-listing */
+        if (!is_vol &&
+            !(is_sub && strcmp(name, ".") == 0) &&
+            nlen > 0 && nlen < SF_DIR_NAME_MAX) {
+            /* Verify joined path fits SF_PATH_MAX without truncation. */
+            size_t dlen = strlen(s_dir_path);
+            int need_sep = (dlen == 0 || s_dir_path[dlen - 1] != '/');
+            if (dlen + (need_sep ? 1u : 0u) + nlen + 1u <= SF_PATH_MAX) {
+                scratch.entry.next      = NULL;
+                scratch.entry.filesize  = (int)sz;
+                scratch.entry.is_subdir = (uint8_t)is_sub;
+                memcpy(scratch.entry.filename, name, nlen + 1u);
+
+                int keep = filter ? filter(&scratch.entry) : 1;
+                if (keep) {
+                    struct SimpleDirEntry *e = (struct SimpleDirEntry *)arena_alloc(
+                        sizeof(struct SimpleDirEntry) + nlen + 1u);
+                    if (!e) break;           /* arena full: stop gracefully */
+                    e->next      = NULL;
+                    e->filesize  = (int)sz;
+                    e->is_subdir = (uint8_t)is_sub;
+                    memcpy(e->filename, name, nlen + 1u);
+                    dir_insert_sorted(&head, e);
+                }
+            }
         }
         st = fx_directory_next_full_entry_find(s_media, name, &attr, &sz,
                                                &year,&month,&day,&hour,&minute,&second);
     }
+    fx_directory_default_set(s_media, NULL);
     simplefile_unlock();
     return head;
 }
@@ -397,19 +448,29 @@ struct SimpleDirEntry *dir_entries(char const *dirPath) {
 }
 
 char const *dir_filename(struct SimpleDirEntry *e) { return e ? e->filename : ""; }
-char const *dir_path(struct SimpleDirEntry *e)     { return e ? e->path : ""; }
+char const *dir_path(struct SimpleDirEntry *e) {
+    if (!e) return "";
+    if (!join_path(s_dir_path_tmp, sizeof s_dir_path_tmp, s_dir_path, e->filename)) {
+        return "";
+    }
+    return s_dir_path_tmp;
+}
 int  dir_filesize(struct SimpleDirEntry *e)        { return e ? e->filesize : 0; }
 struct SimpleDirEntry *dir_next(struct SimpleDirEntry *e) { return e ? e->next : NULL; }
-int  dir_is_subdir(struct SimpleDirEntry *e)       { return e ? e->is_subdir : 0; }
+int  dir_is_subdir(struct SimpleDirEntry *e)       { return e ? (int)e->is_subdir : 0; }
 
 enum SimpleFileStatus file_open_dir(struct SimpleDirEntry *entry, struct SimpleFile *file) {
+    char fullpath[SF_PATH_MAX];
     if (!entry) return SimpleFile_FAIL;
-    return open_common(entry->path, file);
+    if (!join_path(fullpath, sizeof fullpath, s_dir_path, entry->filename)) {
+        return SimpleFile_FAIL;
+    }
+    return open_common(fullpath, file);
 }
 enum SimpleFileStatus file_open_name_in_dir(struct SimpleDirEntry *entries,
                                             char const *filename, struct SimpleFile *file) {
     for (struct SimpleDirEntry *e = entries; e; e = e->next) {
-        if (strcmp(e->filename, filename) == 0) return open_common(e->path, file);
+        if (strcmp(e->filename, filename) == 0) return file_open_dir(e, file);
     }
     return SimpleFile_FAIL;
 }

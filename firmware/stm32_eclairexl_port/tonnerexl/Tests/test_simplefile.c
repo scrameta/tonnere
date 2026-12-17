@@ -93,6 +93,50 @@ static void test_dir_listing(void) {
     CHECK(dirs >= 1);
 }
 
+#include <stdio.h>
+
+static int filter_only_atr(struct SimpleDirEntry *e) {
+    const char *n = dir_filename(e);
+    size_t l = strlen(n);
+    return l >= 4 && strcmp(n + l - 4, ".ATR") == 0;
+}
+
+static void test_dir_large_and_filtered(void) {
+    mount_fresh();
+    /* Create 60 non-matching .TXT files before 40 .ATR files in a subdir
+     * (root FAT16 has fixed 512-entry cap, subdir grows dynamically). */
+    CHECK(fx_directory_create(&media, "BIG") == FX_SUCCESS);
+    char path[32];
+    for (int i = 0; i < 60; i++) {
+        snprintf(path, sizeof path, "BIG\\NOTE%03d.TXT", i);
+        CHECK(fx_file_create(&media, path) == FX_SUCCESS);
+    }
+    for (int i = 39; i >= 0; i--) {
+        snprintf(path, sizeof path, "BIG\\GAME%03d.ATR", i);
+        CHECK(fx_file_create(&media, path) == FX_SUCCESS);
+    }
+
+    static char arena[4096];
+    CHECK(dir_init(arena, sizeof arena) == SimpleFile_OK);
+
+    /* Unfiltered: all 100 files + ".." must fit in 4 KiB (previously capped at 12). */
+    struct SimpleDirEntry *e = dir_entries("/BIG");
+    int count = 0;
+    for (; e; e = dir_next(e)) count++;
+    CHECK(count >= 100);
+
+    /* Filtered: 60 .TXT files consume 0 arena bytes; all 40 .ATR returned sorted. */
+    e = dir_entries_filtered("/BIG", filter_only_atr);
+    int atr = 0;
+    const char *prev = NULL;
+    for (; e; e = dir_next(e)) {
+        if (prev) CHECK(strcmp(prev, dir_filename(e)) < 0);
+        prev = dir_filename(e);
+        atr++;
+    }
+    CHECK_EQ_U32((uint32_t)atr, 40u);
+}
+
 static void test_generation_invalidation(void) {
     mount_fresh();
     fx_file_create(&media, "OLD.ATR");
@@ -118,5 +162,6 @@ void run_simplefile_tests(void) {
     RUN(test_write_read_roundtrip);
     RUN(test_simplefile_write);
     RUN(test_dir_listing);
+    RUN(test_dir_large_and_filtered);
     RUN(test_generation_invalidation);
 }

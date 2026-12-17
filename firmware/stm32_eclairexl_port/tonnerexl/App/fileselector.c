@@ -26,8 +26,8 @@
 
 #include <string.h>
 
-/* Reference: (9*5 + 8+3+1 + 1) — five 9-char path segments plus an 8+3 name. */
-#define MAX_PATH_LENGTH (9 * 5 + 8 + 3 + 1 + 1)
+/* Path buffer for browsing subdirectories (supports LFN nested folders). */
+#define MAX_PATH_LENGTH 128u
 
 #define SELECTOR_ROWS 22          /* rows of the list, between header and status */
 #define SELECTOR_PAGE 10          /* left/right pages by this many entries       */

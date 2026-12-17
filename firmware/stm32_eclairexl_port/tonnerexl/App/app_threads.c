@@ -24,10 +24,10 @@ TX_EVENT_FLAGS_GROUP g_sd_events;
 TX_QUEUE             g_input_queue;
 
 /* SimpleDir scratch arena: dir_init() hands this to the directory layer, which
- * packs entries into it and returns pointers into it. 8 KiB holds roughly 24
- * entries; a larger directory comes back as a safely truncated list. On target
- * keep it out of CCM — USBX reserves that entire 64 KiB bank. */
-#define SD_MEDIA_DIR_ARENA (8u * 1024u)
+ * packs variable-length entries (~24-32 B each) into it. 16 KiB holds ~500+
+ * entries; filtered-out files consume zero arena space. On target keep it out
+ * of CCM — USBX reserves that entire 64 KiB bank. */
+#define SD_MEDIA_DIR_ARENA (16u * 1024u)
 static uint8_t s_sd_dir_arena[SD_MEDIA_DIR_ARENA] __attribute__((aligned(4)));
 
 static TX_THREAD t_drive, t_usbin, t_sdlife, t_menu, t_boot;

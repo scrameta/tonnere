@@ -3,10 +3,16 @@
  */
 #include "machine_config.h"
 
+#include "app_threads.h"
+#include "console_text.h"
 #include "fpga_bus.h"
 #include "logger.h"
 #include "platform.h"
 #include "tx_api.h"
+#if defined(FPGA_BUS_STM32)
+#include "adc_dma.h"
+#include "paddle_bringup.h"
+#endif
 
 static struct {
     uint8_t  cpu_turbo;
@@ -26,6 +32,10 @@ static struct {
     uint8_t  debug_write;
     uint8_t  debug_match;
 } s_cfg;
+
+static int                       s_pll_inited;
+static platform_video_standard_t s_pll_std;
+static platform_video_refresh_t  s_pll_ref;
 
 static const char *const k_ram_xl[] = {
     "64K",
@@ -81,6 +91,16 @@ static const uint8_t k_drive_turbo_div[] = {
     0x28u, 0x06u, 0x05u, 0x04u, 0x03u, 0x02u, 0x01u, 0x00u
 };
 
+static platform_video_standard_t video_to_standard(uint8_t mode)
+{
+    /* Match EclaireXL mainmenu.c: HDMI(3), DVI(4), VGA(5) run the scandoubler
+     * at 480p/576p ED pixel clock; RGB/SCANDOUBLE/SVIDEO/COMPOSITE use the
+     * authentic Atari PAL/NTSC master clock. */
+    return (mode >= VIDEO_MODE_HDMI && mode <= VIDEO_MODE_VGA)
+               ? STANDARD_ED
+               : STANDARD_ORIGINAL;
+}
+
 static uint8_t clamp_cpu_turbo(uint8_t speed)
 {
     if (speed <= 1u)  return 1u;
@@ -109,6 +129,10 @@ void machine_config_init(void)
     s_cfg.debug_read      = 0u;
     s_cfg.debug_write     = 0u;
     s_cfg.debug_match     = 0u;
+
+    s_pll_inited          = 0;
+    s_pll_std             = STANDARD_ED;
+    s_pll_ref             = REFRESH_PAL_50;
 }
 
 void machine_config_apply_all(int apply_pll)
@@ -127,6 +151,9 @@ void machine_config_apply_all(int apply_pll)
     } else {
         fpga_set_video(s_cfg.video_mode, s_cfg.tv_pal,
                        s_cfg.scanlines, s_cfg.csync);
+        s_pll_std    = video_to_standard(s_cfg.video_mode);
+        s_pll_ref    = s_cfg.tv_pal ? REFRESH_PAL_50 : REFRESH_NTSC_60;
+        s_pll_inited = 1;
     }
 }
 
@@ -207,23 +234,64 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
     s_cfg.scanlines  = scanlines ? 1u : 0u;
     s_cfg.csync      = csync ? 1u : 0u;
 
-    fpga_set_video(s_cfg.video_mode, s_cfg.tv_pal,
-                   s_cfg.scanlines, s_cfg.csync);
+    platform_video_standard_t std = video_to_standard(s_cfg.video_mode);
+    platform_video_refresh_t  ref = s_cfg.tv_pal ? REFRESH_PAL_50 : REFRESH_NTSC_60;
+    int pll_changed = (!s_pll_inited || std != s_pll_std || ref != s_pll_ref);
+    int rc = 0;
 
-    /* Match EclaireXL mainmenu.c: HDMI(3), DVI(4), VGA(5) run the scandoubler
-     * at 480p/576p ED pixel clock; RGB/SCANDOUBLE/SVIDEO/COMPOSITE use the
-     * authentic Atari PAL/NTSC master clock. */
-    platform_video_standard_t std =
-        (s_cfg.video_mode >= VIDEO_MODE_HDMI && s_cfg.video_mode <= VIDEO_MODE_VGA)
-            ? STANDARD_ED
-            : STANDARD_ORIGINAL;
-    platform_video_refresh_t ref =
-        s_cfg.tv_pal ? REFRESH_PAL_50 : REFRESH_NTSC_60;
+    if (pll_changed) {
+        /* Reprogramming the Si5351 drops FPGA PLL lock briefly, causing
+         * reset_gen to assert MASTER_RESET_N across fsmc_adaptor + atari800core
+         * (wiping VIDEO/PERFORMANCE/RAMCONFIG/CONTROL/IRQ_ENABLE and ANTIC's
+         * display list). Stop the circular ADC->DMA->FSMC streams so FSMC NWAIT
+         * during reset cannot trigger an ADC overrun, switch the Si5351, wait
+         * for the FPGA to come back out of reset, then restore all FPGA state,
+         * IRQs, ADC DMA streams, and any active menu display. */
+        uint16_t saved_irq_en = fpga_irq_enabled();
+#if defined(FPGA_BUS_STM32)
+        int restart_adc = !paddle_bringup_owns_adc2();
+        if (restart_adc) {
+            adc_dma_paddle_stop();
+            adc_dma_audio_stop();
+        }
+#endif
+        rc = platform_set_video(std, ref);
+        if (rc == 0) {
+            s_pll_std    = std;
+            s_pll_ref    = ref;
+            s_pll_inited = 1;
+#if defined(FPGA_BUS_STM32)
+            /* Wait for Si5351 lock + reset_gen STABLE_CYCLES (~1.2 ms) + SDRAM init. */
+            tx_thread_sleep(5);
+            for (int tries = 0; tries < 50; tries++) {
+                if (fpga_iface_magic() == FPGA_IFACE_MAGIC) break;
+                tx_thread_sleep(1);
+            }
+#endif
+            machine_config_apply_all(0);
+            fpga_irq_clear(0x1Fu);
+            fpga_irq_enable(saved_irq_en);
+            if (menu_is_active()) {
+                console_setup_display();
+                console_init();
+            }
+        }
+#if defined(FPGA_BUS_STM32)
+        if (restart_adc) {
+            adc_dma_paddle_pins_release();
+            (void)adc_dma_paddle_start();
+            (void)adc_dma_audio_start();
+        }
+#endif
+    } else {
+        fpga_set_video(s_cfg.video_mode, s_cfg.tv_pal,
+                       s_cfg.scanlines, s_cfg.csync);
+    }
 
-    int rc = platform_set_video(std, ref);
-    log_printf("video: mode=%s tv=%s scan=%u csync=%u pll=%d\r\n",
+    log_printf("video: mode=%s tv=%s scan=%u csync=%u pll=%s(%d)\r\n",
                k_video_name[s_cfg.video_mode], k_tv_name[s_cfg.tv_pal],
-               (unsigned)s_cfg.scanlines, (unsigned)s_cfg.csync, rc);
+               (unsigned)s_cfg.scanlines, (unsigned)s_cfg.csync,
+               pll_changed ? "changed" : "kept", rc);
     return rc;
 }
 
