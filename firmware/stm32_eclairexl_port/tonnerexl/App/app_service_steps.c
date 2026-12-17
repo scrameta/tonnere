@@ -250,7 +250,9 @@ static void menu_run(int request)
         /* Drive selection: the selector straight onto the screen, as F11 did. */
         struct SimpleFile *f = menu_file_handle();
 
-        if (f) {
+        if (!sd_media_is_mounted()) {
+            log_puts("menu: F11 ignored, no SD card mounted\r\n");
+        } else if (f) {
             file_init(f);
             file_selector_filter = filter_disks;
             file_selector(f);
