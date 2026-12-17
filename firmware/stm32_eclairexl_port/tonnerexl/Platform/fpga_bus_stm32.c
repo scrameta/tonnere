@@ -258,14 +258,7 @@ uint32_t fpga_aperture_seek(int aperture, uint32_t phys_word) {
 /* Re-assert the extension inside the lock, then stream. The re-assert costs one
  * halfword write per call and buys two things: a data call is correct on its
  * own, and a set_ext()+data pair cannot be re-banked by another thread in
- * between.
- *
- * Reads use byte cycles: address_decoder_pbi.vhdl sets width_8bit_next on any
- * read with DMA_addr(1)='1' (inherited from the 32-bit ZPU), which causes
- * sdram_statemachine to mask UDQM on 16-bit reads at addr%4==2. Byte reads
- * drive ACTION_8BIT='1' and fsmc_adaptor repeats the returned byte onto both
- * lanes, so all four alignments read cleanly from both SRAM and SDRAM. Writes
- * have DMA_READ_ENABLE='0' so 16-bit halfword writes work at any even offset. */
+ * between. */
 static fpga_status_t ap_access(int aperture, uint32_t off, uint8_t *buf,
                                size_t len, int to_fpga) {
     int i = (aperture == 2) ? 1 : 0;
@@ -275,19 +268,16 @@ static fpga_status_t ap_access(int aperture, uint32_t off, uint8_t *buf,
     volatile uint16_t *w = i ? FPGA_APERTURE2_ADDR   : FPGA_APERTURE1_ADDR;
     lock();
     wr(i ? REG_APERTURE2_EXT : REG_APERTURE1_EXT, s_aperture_ext[i]);
-    if (!to_fpga) {
-        for (size_t n = 0; n < len; n++) buf[n] = b[off + n];
-    } else {
-        while (len && (off & 1u)) {
-            b[off] = *buf;
-            off++; buf++; len--;
-        }
-        while (len >= 2) {
-            w[off >> 1] = (uint16_t)(buf[0] | ((uint16_t)buf[1] << 8));
-            off += 2; buf += 2; len -= 2;
-        }
-        if (len) b[off] = *buf;
+    while (len && (off & 1u)) {
+        if (to_fpga) b[off] = *buf; else *buf = b[off];
+        off++; buf++; len--;
     }
+    while (len >= 2) {
+        if (to_fpga) w[off >> 1] = (uint16_t)(buf[0] | ((uint16_t)buf[1] << 8));
+        else { uint16_t v = w[off >> 1]; buf[0] = (uint8_t)v; buf[1] = (uint8_t)(v >> 8); }
+        off += 2; buf += 2; len -= 2;
+    }
+    if (len) { if (to_fpga) b[off] = *buf; else *buf = b[off]; }
     unlock();
     return FPGA_OK;
 }
