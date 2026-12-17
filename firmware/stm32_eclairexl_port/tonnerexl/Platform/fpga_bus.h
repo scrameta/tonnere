@@ -113,24 +113,22 @@ fpga_status_t fpga_aperture_read(int aperture, uint32_t off, void *dst, size_t l
 uint32_t fpga_aperture_seek(int aperture, uint32_t phys_word);
 
 /* ---- Atari memory window (bounded, direct FSMC indexing) ----
- * Byte access only, both directions: this window has no 16-bit cycle (the Atari
- * is an 8-bit machine, and the RTL answers every read with one byte repeated on
- * both lanes). See contract §8. */
+ * Mapped 1 Atari byte per 16-bit FSMC halfword in fixed-region slot 000
+ * (FPGA_ATARI_WORD[addr]): low byte [7:0] carries live read/write data and
+ * high byte [15:8] carries the cached write-only custom-chip register.
+ * See contract v0.9 §8. */
 fpga_status_t fpga_atari_write(uint32_t off, const void *src, size_t len);
 fpga_status_t fpga_atari_read(uint32_t off, void *dst, size_t len);
 
-/* Single-byte access to the live Atari address space. Use these for the
- * custom-chip registers ($D0xx/$D2xx/$D4xx), where reading has bus side effects
- * and a halfword write would hit the neighbouring register; the block calls
- * above issue the same byte cycles throughout. */
+/* Single-byte access to the live Atari address space. Safe for both RAM and
+ * custom-chip registers ($D0xx/$D2xx/$D3xx/$D4xx) at any address parity. */
 fpga_status_t fpga_atari_write8(uint32_t addr, uint8_t value);
 fpga_status_t fpga_atari_read8(uint32_t addr, uint8_t *out);
 fpga_status_t fpga_atari_fill8(uint32_t addr, uint8_t value, size_t len);
 
-/* Read-only custom-chip write mirror (fixed-region slot 001, indexed by Atari
- * address). The only way to read back what the 6502 wrote to GTIA, POKEY and
- * ANTIC; reading the live window instead has bus side effects. See
- * FPGA_WIN_ATARI_MIRROR in fpga_bus_map.h for the RTL status. */
+/* Read-only custom-chip write mirror (upper byte [15:8] of FPGA_ATARI_WORD[addr]).
+ * Returns what was last written to GTIA, POKEY and ANTIC without strobing a
+ * write-only register with side effects. */
 fpga_status_t fpga_atari_mirror_read8(uint32_t addr, uint8_t *out);
 fpga_status_t fpga_atari_mirror_read(uint32_t addr, void *dst, size_t len);
 
