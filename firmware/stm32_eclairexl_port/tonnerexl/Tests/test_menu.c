@@ -16,14 +16,18 @@
  * events hangs rather than fails.
  */
 #include "app_threads.h"       /* menu_service_step */
+#include "cartridge.h"
 #include "console_text.h"
 #include "fileselector.h"
 #include "fileutils.h"
 #include "fpga_bus.h"
 #include "fpga_bus_fake.h"
+#include "machine_config.h"
+#include "mainmenu.h"
 #include "menu.h"
 #include "menu_input.h"
 #include "menu_status.h"
+#include "platform.h"
 #include "usb_keyboard.h"
 #include "sd_media.h"
 #include "sd_media_hw_host.h"
@@ -35,8 +39,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+platform_video_standard_t host_platform_last_standard(void);
+platform_video_refresh_t  host_platform_last_refresh(void);
+
 #define ARENA_BYTES (8u * 1024u)
-#define SCRIPT_MAX  8u
+#define SCRIPT_MAX  32u
 
 static uint8_t s_arena[ARENA_BYTES];
 static TX_EVENT_FLAGS_GROUP s_events;
@@ -47,6 +54,7 @@ static int s_actions;
 static struct menu_input s_script[SCRIPT_MAX];
 static unsigned s_script_n;
 static TX_SEMAPHORE s_go;
+static TX_SEMAPHORE s_done;
 static TX_THREAD s_prod;
 static ULONG s_prod_stack[1024];
 
@@ -55,19 +63,22 @@ static void producer(ULONG arg)
     (void)arg;
     for (;;) {
         tx_semaphore_get(&s_go, TX_WAIT_FOREVER);
-        for (unsigned i = 0; i < s_script_n; i++) {
+        unsigned n = s_script_n;
+        for (unsigned i = 0; i < n; i++) {
             /* One redraw cycle between events: the menu samples one event per
              * 100 ms repaint, and posting them all at once would collapse the
              * script into the queue it drains on entry. */
             tx_thread_sleep(3);
             menu_input_post(&s_script[i]);
         }
+        tx_semaphore_put(&s_done);
     }
 }
 
 /* Arm and release a script. `n` must end in an event that exits the menu. */
 static void run_script(const int rows[SCRIPT_MAX][5])
 {
+    tx_semaphore_get(&s_done, TX_WAIT_FOREVER);
     s_script_n = 0;
     for (unsigned i = 0; i < SCRIPT_MAX; i++) {
         if (rows[i][0] < 0) break;
@@ -78,6 +89,15 @@ static void run_script(const int rows[SCRIPT_MAX][5])
         s_script[s_script_n].key = rows[i][4];
         s_script_n++;
     }
+    tx_semaphore_put(&s_go);
+}
+
+static void run_events(const struct menu_input *evs, unsigned n)
+{
+    tx_semaphore_get(&s_done, TX_WAIT_FOREVER);
+    if (n > SCRIPT_MAX) n = SCRIPT_MAX;
+    for (unsigned i = 0; i < n; i++) s_script[i] = evs[i];
+    s_script_n = n;
     tx_semaphore_put(&s_go);
 }
 
@@ -95,7 +115,7 @@ static void mount_fresh(void)
 static void unmount(void)
 {
     host_sd_set_present(0);
-    for (int i = 0; i < 12 && sd_media_is_mounted(); i++) sd_media_poll();
+    for (int i = 0; i < 12 && sd_media_state() != SD_MEDIA_ABSENT; i++) sd_media_poll();
 }
 
 /* True if `s` appears anywhere on the console screen. The page holds font codes,
@@ -353,9 +373,9 @@ static void test_hotkey_freezes(void)
 
     uint8_t v = 0;
     CHECK(fpga_atari_read8(0x4ABC, &v) == FPGA_OK);
-    CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3)); /* untouched (no SD card mounted) */
+    CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3)); /* captured and restored */
     CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK);
-    CHECK_EQ_U32(v, 0xFE);                      /* skipped freeze/DL when no SD card */
+    CHECK_EQ_U32(v, 0xFF);                      /* diagnostic screen re-installed DL */
     CHECK(menu_status_core_paused());           /* still paused, page still up */
     for (int i = 0; i < 4; i++)
         CHECK_EQ_U32(fake_fpga_get_reg((enum fpga_reg_index)(REG_KBD0 + i)), kbd_before[i]);
@@ -395,7 +415,262 @@ static void test_hotkey_freezes(void)
     CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK);
     CHECK_EQ_U32(v, 0xFD);                      /* PORTB restored */
 
+    /* F10 cold-boot hotkey clears base RAM ($0000-$03FF) and leaves core unpaused. */
+    CHECK(fpga_atari_write8(0x0080, 0xA5) == FPGA_OK);
+    usb_keyboard_key_event(0x43, 1);            /* HID F10 press */
+    usb_keyboard_key_event(0x43, 0);
+    menu_service_step();
+    CHECK(fpga_atari_read8(0x0080, &v) == FPGA_OK);
+    CHECK_EQ_U32(v, 0x00u);
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_PAUSE_BIT)) == 0);
+
     unmount();
+}
+
+/* ---- Step (ii): machine_config, cartridge loader, full menus ---- */
+
+static void test_machine_config_and_reboot(void)
+{
+    CHECK(fpga_bus_init() == FPGA_OK);
+    machine_config_init();
+    machine_config_apply_all(1);
+
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 1u);
+    CHECK_EQ_U32((unsigned)machine_get_cpu_vblank_only(), 0u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_PERFORMANCE), 1u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 0u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_VIDEO),
+                 (uint16_t)(VIDEO_MODE_HDMI | (1u << VIDEO_PAL_BIT)));
+    CHECK_EQ_U32((unsigned)host_platform_last_standard(), (unsigned)STANDARD_ED);
+    CHECK_EQ_U32((unsigned)host_platform_last_refresh(), (unsigned)REFRESH_PAL_50);
+
+    /* CPU turbo + VBlank-only */
+    machine_set_cpu_turbo(8, 1);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_PERFORMANCE),
+                 (uint16_t)(8u | (1u << PERF_VBL_RESTRICT_BIT)));
+
+    /* System switch XL 4MB -> 400/800 clamps RAM select to 4 (52K) */
+    machine_set_system(0, 7);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 7u);
+    CHECK_EQ_U32((unsigned)(fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_ATARI800_BIT)), 0u);
+    machine_set_system(1, 7);
+    CHECK_EQ_U32(machine_get_ram_select(), 4u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 4u);
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_ATARI800_BIT)) != 0);
+
+    /* Video mode RGB NTSC switches Si5351 to STANDARD_ORIGINAL / REFRESH_NTSC_60 */
+    CHECK_EQ_U32((unsigned)machine_apply_video(VIDEO_MODE_RGB, 0, 1, 1), 0u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_VIDEO),
+                 (uint16_t)(VIDEO_MODE_RGB | (1u << VIDEO_SCANLINES_BIT) | (1u << VIDEO_CSYNC_BIT)));
+    CHECK_EQ_U32((unsigned)host_platform_last_standard(), (unsigned)STANDARD_ORIGINAL);
+    CHECK_EQ_U32((unsigned)host_platform_last_refresh(), (unsigned)REFRESH_NTSC_60);
+
+    /* Warm reboot preserves $0080; cold reboot clears $0000-$03FF */
+    CHECK(fpga_atari_write8(0x0080, 0x5Au) == FPGA_OK);
+    machine_reboot(MACHINE_REBOOT_WARM);
+    uint8_t v = 0;
+    CHECK(fpga_atari_read8(0x0080, &v) == FPGA_OK);
+    CHECK_EQ_U32(v, 0x5Au);
+    machine_reboot(MACHINE_REBOOT_COLD);
+    CHECK(fpga_atari_read8(0x0080, &v) == FPGA_OK);
+    CHECK_EQ_U32(v, 0x00u);
+}
+
+static void write_car_file(const char *path, uint8_t carttype, uint32_t payload_bytes,
+                           uint8_t seed, int bad_magic)
+{
+    struct SimpleFile *f = new_file();
+    uint8_t hdr[16];
+    uint8_t page[512];
+    int wr = 0;
+
+    memset(hdr, 0, sizeof(hdr));
+    if (bad_magic) {
+        memcpy(hdr, "NOPE", 4);
+    } else {
+        memcpy(hdr, "CART", 4);
+    }
+    hdr[7] = carttype;
+
+    CHECK(file_create(path, f) == SimpleFile_OK);
+    CHECK(file_write(f, hdr, 16, &wr) == SimpleFile_OK && wr == 16);
+
+    uint32_t off = 0;
+    while (off < payload_bytes) {
+        uint32_t n = payload_bytes - off;
+        if (n > sizeof(page)) n = sizeof(page);
+        for (uint32_t i = 0; i < n; i++) page[i] = (uint8_t)(seed + off + i);
+        CHECK(file_write(f, page, (int)n, &wr) == SimpleFile_OK && (uint32_t)wr == n);
+        off += n;
+    }
+    file_close(f);
+    free(f);
+}
+
+static void test_cartridge_loader(void)
+{
+    struct SimpleFile *f = new_file();
+
+    CHECK(fpga_bus_init() == FPGA_OK);
+    machine_config_init();
+    mount_fresh();
+    CHECK(sd_media_is_mounted());
+
+    /* Create a valid 8 KB Standard CAR (type 1 -> TC_MODE_8K) and invalid ones. */
+    write_car_file("/GAME8K.CAR", 1, 8192, 0x11, 0);
+    write_car_file("/BADMAG.CAR", 1, 8192, 0x22, 1);
+    write_car_file("/BADTYP.CAR", 99, 8192, 0x33, 0);
+    write_car_file("/TRUNC.CAR",  1, 1024, 0x44, 0);
+
+    /* Valid load */
+    CHECK(file_open_name("/GAME8K.CAR", f) == SimpleFile_OK);
+    CHECK_EQ_U32(cartridge_load_and_select(f), TC_MODE_8K);
+    file_close(f);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CART), TC_MODE_8K);
+    CHECK(strcmp(cartridge_name(), "GAME8K.CAR") == 0);
+
+    /* Verify SDRAM bytes landed at CART_STORE_PHYS_WORD (0x500000). */
+    uint32_t ap_off = fpga_aperture_seek(CART_STORE_APERTURE, CART_STORE_PHYS_WORD);
+    uint8_t b0 = 0, b_end = 0;
+    CHECK(fpga_aperture_read8(CART_STORE_APERTURE, ap_off + 0, &b0) == FPGA_OK);
+    CHECK(fpga_aperture_read8(CART_STORE_APERTURE, ap_off + 8191, &b_end) == FPGA_OK);
+    CHECK_EQ_U32(b0, 0x11u);
+    CHECK_EQ_U32(b_end, (uint8_t)(0x11u + 8191u));
+
+    /* Invalid files must fail without clobbering active cart. */
+    CHECK(file_open_name("/BADMAG.CAR", f) == SimpleFile_OK);
+    CHECK_EQ_U32(cartridge_load_and_select(f), 0u);
+    file_close(f);
+    CHECK(file_open_name("/BADTYP.CAR", f) == SimpleFile_OK);
+    CHECK_EQ_U32(cartridge_load_and_select(f), 0u);
+    file_close(f);
+    CHECK(file_open_name("/TRUNC.CAR", f) == SimpleFile_OK);
+    CHECK_EQ_U32(cartridge_load_and_select(f), 0u);
+    file_close(f);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CART), TC_MODE_8K);
+
+    /* Eject */
+    cartridge_eject();
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CART), 0u);
+    CHECK(strcmp(cartridge_name(), "NONE") == 0);
+
+    unmount();
+    free(f);
+}
+
+static void test_mainmenu_settings_and_debug(void)
+{
+    CHECK(fpga_bus_init() == FPGA_OK);
+    machine_config_init();
+    machine_config_apply_all(1);
+    console_init();
+
+    /* Settings menu:
+     * row 0 (CPU): Right -> 2x, Right -> 4x, Fire -> VB only
+     * row 1 (Drive Turbo): Down, Right -> Fast(6), Right -> Fast(5)
+     * row 2 (System): Down, Right -> 128K, Right -> 320K(Compy)
+     * hotkeys: 'n' (NTSC) + 'v' (VGA) -> immediate apply
+     * Esc -> exit with RESUME */
+    static const struct menu_input settings_evs[] = {
+        {  1, 0, 0, 0, 0   }, /* CPU 2x */
+        {  1, 0, 0, 0, 0   }, /* CPU 4x */
+        {  0, 0, 1, 0, 0   }, /* VB only on */
+        {  0, 1, 0, 0, 0   }, /* -> Drive Turbo */
+        {  1, 0, 0, 0, 0   }, /* Fast(6) */
+        {  1, 0, 0, 0, 0   }, /* Fast(5) */
+        {  0, 1, 0, 0, 0   }, /* -> System */
+        {  1, 0, 0, 0, 0   }, /* 128K */
+        {  1, 0, 0, 0, 0   }, /* 320K(Compy) */
+        {  0, 0, 0, 0, 'n' }, /* hotkey NTSC (lowercase) */
+        {  0, 0, 0, 0, 'v' }, /* hotkey VGA  (lowercase) */
+        {  0, 0, 0, 1, 0   }, /* Escape */
+    };
+    run_events(settings_evs, (unsigned)(sizeof(settings_evs) / sizeof(settings_evs[0])));
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_RESUME);
+
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 4u);
+    CHECK_EQ_U32((unsigned)machine_get_cpu_vblank_only(), 1u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_PERFORMANCE),
+                 (uint16_t)(4u | (1u << PERF_VBL_RESTRICT_BIT)));
+    CHECK_EQ_U32(machine_get_drive_turbo(), 2u);
+    CHECK_EQ_U32(machine_get_ram_select(), 2u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 2u);
+    CHECK_EQ_U32(machine_get_video_mode(), VIDEO_MODE_VGA);
+    CHECK_EQ_U32((unsigned)machine_get_tv_pal(), 0u);
+    CHECK_EQ_U32((unsigned)host_platform_last_standard(), (unsigned)STANDARD_ED);
+    CHECK_EQ_U32((unsigned)host_platform_last_refresh(), (unsigned)REFRESH_NTSC_60);
+
+    /* Debug menu: type "1a2f" on Addr, move down, type "c5" on Data,
+     * toggle 'r', 'w', 'm' hotkeys, Escape. */
+    static const struct menu_input debug_evs[] = {
+        { 0, 0, 0, 0, '1' },
+        { 0, 0, 0, 0, 'a' },
+        { 0, 0, 0, 0, '2' },
+        { 0, 0, 0, 0, 'f' },
+        { 0, 1, 0, 0, 0   }, /* -> Data */
+        { 0, 0, 0, 0, 'c' },
+        { 0, 0, 0, 0, '5' },
+        { 0, 0, 0, 0, 'r' },
+        { 0, 0, 0, 0, 'w' },
+        { 0, 0, 0, 0, 'm' },
+        { 0, 0, 0, 1, 0   }, /* Escape */
+    };
+    run_events(debug_evs, (unsigned)(sizeof(debug_evs) / sizeof(debug_evs[0])));
+    (void)mainmenu_debug();
+
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_FREEZE_ADDR), 0x1A2Fu);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_FREEZE_DATA_CTRL),
+                 (uint16_t)(0xC5u | (1u << FREEZE_READ_BIT) |
+                            (1u << FREEZE_WRITE_BIT) | (1u << FREEZE_MATCH_BIT)));
+}
+
+static void test_mainmenu_devices_and_cart(void)
+{
+    struct SimpleFile *f = new_file();
+
+    CHECK(fpga_bus_init() == FPGA_OK);
+    machine_config_init();
+    mainmenu_clear_drives();
+    cartridge_eject();
+    mount_fresh();
+    CHECK(sd_media_is_mounted());
+    file_selector_set_dir("/");
+
+    /* Populate RAM disk with two ATR disks and one CAR cart. */
+    CHECK(file_create("/A_DISK.ATR", f) == SimpleFile_OK); file_close(f);
+    CHECK(file_create("/B_DISK.ATR", f) == SimpleFile_OK); file_close(f);
+    write_car_file("/MYCART.CAR", 1, 8192, 0x77, 0);
+
+    /* Drive 1: Right -> selector -> pick A_DISK.ATR (first ATR)
+     * Drive 2: Down, Right -> selector -> Down to B_DISK.ATR -> Fire
+     * Drive 2: Fire -> swap D2 with D1 (now D1=B_DISK.ATR, D2=A_DISK.ATR)
+     * Drive 2: Left -> eject D2 (now D2 empty)
+     * Cart (row 4): Down, Down, Right -> selector -> Fire MYCART.CAR -> exits with COLD_REBOOT */
+    static const struct menu_input dev_evs[] = {
+        {  1, 0, 0, 0, 0 }, /* D1 Right -> open selector */
+        {  0, 0, 1, 0, 0 }, /* Fire -> A_DISK.ATR */
+        {  0, 1, 0, 0, 0 }, /* -> D2 */
+        {  1, 0, 0, 0, 0 }, /* D2 Right -> open selector */
+        {  0, 1, 0, 0, 0 }, /* Down -> B_DISK.ATR */
+        {  0, 0, 1, 0, 0 }, /* Fire -> B_DISK.ATR */
+        {  0, 0, 1, 0, 0 }, /* D2 Fire -> swap with D1 */
+        { -1, 0, 0, 0, 0 }, /* D2 Left -> eject D2 */
+        {  0, 1, 0, 0, 0 }, /* -> D3 */
+        {  0, 1, 0, 0, 0 }, /* -> D4 */
+        {  0, 1, 0, 0, 0 }, /* -> Cart */
+        {  1, 0, 0, 0, 0 }, /* Cart Right -> open selector */
+        {  0, 0, 1, 0, 0 }, /* Fire -> MYCART.CAR -> loads & exits with COLD_REBOOT */
+    };
+    run_events(dev_evs, (unsigned)(sizeof(dev_evs) / sizeof(dev_evs[0])));
+    CHECK_EQ_U32((unsigned)mainmenu_devices(), (unsigned)MAINMENU_RES_COLD_REBOOT);
+
+    CHECK(strcmp(mainmenu_drive_name(0), "B_DISK.ATR") == 0);
+    CHECK(strcmp(mainmenu_drive_name(1), "") == 0);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CART), TC_MODE_8K);
+    CHECK(strcmp(cartridge_name(), "MYCART.CAR") == 0);
+
+    unmount();
+    free(f);
 }
 
 void run_menu_tests(void)
@@ -403,10 +678,12 @@ void run_menu_tests(void)
     CHECK(fpga_bus_init() == FPGA_OK);
     CHECK(tx_event_flags_create(&s_events, "t_menu_ev") == TX_SUCCESS);
     CHECK(tx_semaphore_create(&s_go, "t_menu_go", 0) == TX_SUCCESS);
+    CHECK(tx_semaphore_create(&s_done, "t_menu_done", 1) == TX_SUCCESS);
     CHECK(tx_thread_create(&s_prod, "menu_prod", producer, 0,
                            (ULONG *)s_prod_stack, sizeof s_prod_stack,
                            18, 18, TX_NO_TIME_SLICE, TX_AUTO_START) == TX_SUCCESS);
     menu_input_init();
+    machine_config_init();
     sd_media_attach(sd_media_hw_host(), s_arena, ARENA_BYTES, &s_events);
     menu_status_enable(0);
 
@@ -416,7 +693,12 @@ void run_menu_tests(void)
     test_selector_pick();
     test_selector_no_media();
     test_hotkey_freezes();
+    test_machine_config_and_reboot();
+    test_cartridge_loader();
+    test_mainmenu_settings_and_debug();
+    test_mainmenu_devices_and_cart();
 
+    tx_semaphore_get(&s_done, TX_WAIT_FOREVER);
     sd_media_detach();
     tx_event_flags_delete(&s_events);
 }

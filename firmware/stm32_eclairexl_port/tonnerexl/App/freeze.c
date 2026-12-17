@@ -164,9 +164,6 @@ static int capture_core(dest_t *d) {
     put32(&s_hdr[H_VERSION], FREEZE_VERSION);
     put32(&s_hdr[H_PAYLOAD], FREEZE_RAM_PAYLOAD);
     mirror_read(s_hdr);
-    log_printf("freeze cap: portb=%02X dmactl=%02X dlist=%02X%02X chbase=%02X nmien=%02X colbk=%02X pf2=%02X\r\n",
-               s_hdr[H_PORTB], s_hdr[H_ANTIC + 0], s_hdr[H_ANTIC + 3], s_hdr[H_ANTIC + 2],
-               s_hdr[H_ANTIC + 9], s_hdr[H_ANTIC + 14], s_hdr[H_GTIA + 0x1A], s_hdr[H_GTIA + 0x18]);
     if (dest_write(d, s_hdr, sizeof s_hdr) != 0) return -1;
     s_bytes += FREEZE_HEADER_BYTES;
 
@@ -198,9 +195,6 @@ static int restore_core(dest_t *d) {
         s_err = -1;      /* not our image, or a newer format: refuse, don't guess */
         return -1;
     }
-    log_printf("freeze rst: portb=%02X dmactl=%02X dlist=%02X%02X chbase=%02X nmien=%02X colbk=%02X pf2=%02X\r\n",
-               s_hdr[H_PORTB], s_hdr[H_ANTIC + 0], s_hdr[H_ANTIC + 3], s_hdr[H_ANTIC + 2],
-               s_hdr[H_ANTIC + 9], s_hdr[H_ANTIC + 14], s_hdr[H_GTIA + 0x1A], s_hdr[H_GTIA + 0x18]);
     /* Match capture's PORTB=0xFF mapping while restoring RAM, then restore PORTB last. */
     fpga_atari_write8(PIA_PORTB, 0xFFu);
 

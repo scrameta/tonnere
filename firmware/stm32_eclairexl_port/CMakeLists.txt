@@ -118,6 +118,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     tonnerexl/App/menu_status.c
     tonnerexl/App/menu.c
     tonnerexl/App/menu_input.c
+    tonnerexl/App/machine_config.c
+    tonnerexl/App/cartridge.c
+    tonnerexl/App/mainmenu.c
     tonnerexl/App/fileutils.c
     tonnerexl/App/fileselector.c
     tonnerexl/App/freeze.c

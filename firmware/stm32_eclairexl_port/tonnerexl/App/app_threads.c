@@ -11,6 +11,7 @@
 #include "app_threads.h"
 #include "fpga_bus.h"
 #include "logger.h"
+#include "machine_config.h"
 #include "sd_media.h"
 #include "menu_input.h"
 #include "platform.h"
@@ -107,12 +108,7 @@ void tonnere_boot_core(void) {
     /* Atari starts paused, reset deasserted while we set config. */
     fpga_core_set_pause(1);
     fpga_core_set_reset(0);
-    fpga_set_performance(1, 0);
-    fpga_core_set_freezer(0);
-    fpga_set_ramconfig(0);          /* 0:64k, 1:128k */
-    fpga_core_set_atari800(0);
-    fpga_set_video(3, 1, 0, 0);
-    fpga_set_cart(0);
+    machine_config_apply_all(0);    /* Si5351 already set to 576p PAL at startup */
 
     /* Clear the RAM the 6502 boots from. ext 0x20 = SRAM here — confirm that's
      * the chip the core maps the Atari 64k onto (if it's SDRAM, use ext 0x00,
@@ -225,6 +221,7 @@ UINT app_threads_create(TX_BYTE_POOL *pool) {
                          INPUT_QUEUE_MSGS * sizeof(ULONG));
     if (st) { log_printf("queue_create failed: %u\r\n", st); return st; }
 
+    machine_config_init();
     menu_input_init();
 
     st = tx_byte_allocate(pool, &sp, STACK_DRIVE, TX_NO_WAIT);

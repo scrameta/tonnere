@@ -109,6 +109,7 @@ void file_selector(struct SimpleFile *file)
 
     if (!sd_media_is_mounted()) return;
 
+    menu_input_quiet();
     memset(&filter_keys[0], 0, sizeof(filter_keys));
 
     if (file_name(file)[0] == '\0') {

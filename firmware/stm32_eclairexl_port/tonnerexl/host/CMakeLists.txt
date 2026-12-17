@@ -74,6 +74,9 @@ add_library(tonnerexl_port STATIC
   ${PORT_ROOT}/App/menu_status.c
   ${PORT_ROOT}/App/menu.c
   ${PORT_ROOT}/App/menu_input.c
+  ${PORT_ROOT}/App/machine_config.c
+  ${PORT_ROOT}/App/cartridge.c
+  ${PORT_ROOT}/App/mainmenu.c
   ${PORT_ROOT}/App/fileutils.c
   ${PORT_ROOT}/App/fileselector.c
   ${PORT_ROOT}/App/freeze.c

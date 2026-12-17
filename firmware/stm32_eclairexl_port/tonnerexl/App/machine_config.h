@@ -1,0 +1,106 @@
+/*
+ * machine_config.h — shadowed Atari/FPGA configuration and reboot control.
+ *
+ * The FPGA configuration registers (CONTROL, RAMCONFIG, PERFORMANCE, CART,
+ * VIDEO, FREEZE_ADDR, FREEZE_DATA_CTRL) are write-only on the FSMC bus. This
+ * module holds the authoritative shadow copy, pushes changes through fpga_bus
+ * and platform_set_video(), and owns warm/cold reboot.
+ *
+ * Designed as the single state struct that Step (iv) will persist to STM32
+ * internal flash and override from SD card.
+ */
+#ifndef TONNEREXL_MACHINE_CONFIG_H
+#define TONNEREXL_MACHINE_CONFIG_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Video modes — exact match to tonnere.vhdl VIDEO(2:0) mux and EclaireXL. */
+enum machine_video_mode {
+    VIDEO_MODE_RGB        = 0,
+    VIDEO_MODE_SCANDOUBLE = 1,
+    VIDEO_MODE_SVIDEO     = 2,
+    VIDEO_MODE_HDMI       = 3,
+    VIDEO_MODE_DVI        = 4,
+    VIDEO_MODE_VGA        = 5,
+    VIDEO_MODE_COMPOSITE  = 6,
+    VIDEO_MODE_MAX        = 6
+};
+
+/* RAM select upper bounds (exact match to address_decoder.vhdl ram_select). */
+#define MACHINE_MAX_RAM_XL   7u   /* 0=64K .. 6=1MB, 7=4MB */
+#define MACHINE_MAX_RAM_800  4u   /* 0=8K .. 4=52K         */
+
+/* Drive turbo index bounds (0=Standard, 1=Fast(6) .. 7=Fast(0)). */
+#define MACHINE_MAX_DRIVE_TURBO 7u
+
+/* Reboot modes (matching reference reboot(cold)). */
+#define MACHINE_REBOOT_WARM     0   /* pulse reset only                      */
+#define MACHINE_REBOOT_COLD     1   /* clear base RAM + $D500 cart reset     */
+#define MACHINE_REBOOT_COLD_NOCART 2 /* clear base RAM, keep cart state      */
+
+/* Reset shadow configuration to boot defaults (1x CPU, 64K XL/XE, HDMI PAL,
+ * no cart, no debug breakpoint). Does not touch the FPGA until applied. */
+void machine_config_init(void);
+
+/* Push all shadowed configuration registers to the FPGA (and Si5351 video PLL
+ * if apply_pll != 0). Call once during boot after FPGA bus init. */
+void machine_config_apply_all(int apply_pll);
+
+/* CPU turbo (powers of 2: 1, 2, 4, 8, 16, 32) and VBlank-only restrict. */
+uint8_t machine_get_cpu_turbo(void);
+int     machine_get_cpu_vblank_only(void);
+void    machine_set_cpu_turbo(uint8_t speed, int vblank_only);
+
+/* SIO drive turbo index (0..7) and human-readable label / POKEY divisor. */
+uint8_t     machine_get_drive_turbo(void);
+void        machine_set_drive_turbo(uint8_t idx);
+const char *machine_drive_turbo_str(uint8_t idx);
+uint8_t     machine_drive_turbo_divisor(uint8_t idx);
+
+/* System type (0 = XL/XE, 1 = 400/800) and RAM size index. */
+int         machine_get_atari800_mode(void);
+uint8_t     machine_get_ram_select(void);
+uint8_t     machine_max_ram_select(void);
+void        machine_set_system(int atari800_mode, uint8_t ram_select);
+const char *machine_ram_str(int atari800_mode, uint8_t ram_select);
+const char *machine_system_str(int atari800_mode);
+
+/* Video output (mode 0..6, tv_pal 0=NTSC / 1=PAL, scanlines 0/1, csync 0/1).
+ * machine_apply_video() writes FPGA VIDEO register AND reconfigures Si5351. */
+uint8_t     machine_get_video_mode(void);
+int         machine_get_tv_pal(void);
+int         machine_get_scanlines(void);
+int         machine_get_csync(void);
+int         machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync);
+const char *machine_video_mode_str(uint8_t mode);
+const char *machine_tv_standard_str(int tv_pal);
+
+/* Emulated cartridge mode (0 = off, else TC_MODE_* from cartridge.h). */
+uint8_t machine_get_cart_mode(void);
+void    machine_set_cart_mode(uint8_t mode);
+
+/* Hardware freezer enable (CONTROL bit 2). */
+int  machine_get_freezer_enable(void);
+void machine_set_freezer_enable(int on);
+
+/* Freezer/debug breakpoint registers (FREEZE_ADDR + FREEZE_DATA_CTRL). */
+uint16_t machine_get_debug_addr(void);
+uint8_t  machine_get_debug_data(void);
+int      machine_get_debug_read(void);
+int      machine_get_debug_write(void);
+int      machine_get_debug_data_match(void);
+void     machine_set_debug_addr(uint16_t addr);
+void     machine_set_debug_ctrl(uint8_t data, int rd, int wr, int match);
+
+/* Clean warm or cold reboot of the 6502 core. Safe to call from thread context
+ * (uses short tx_thread_sleep for the reset pulse). */
+void machine_reboot(int mode);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* TONNEREXL_MACHINE_CONFIG_H */

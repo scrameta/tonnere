@@ -6,6 +6,7 @@
 #include "app_threads.h"   /* menu_hotkey */
 #include "menu_input.h"
 
+#define HID_F10 0x43u
 #define HID_F11 0x44u
 #define HID_F12 0x45u
 #include "fpga_bus.h"
@@ -131,14 +132,12 @@ void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
 {
     log_printf("USB: hid_usage=%d pressed=%d\r\n",hid_usage, pressed);
 
-    /* F11 / F12 are the machine's menu keys, not Atari keys: the 800XL matrix has
-     * no function keys, so they are consumed here and never injected. EclaireXL
-     * uses them for the drive-selection and settings menus, and opening either
-     * one is what freezes the machine (reference actions(): pause -> freeze ->
-     * menu -> restore). Those screens are not ported yet, so for now the key
-     * only drives the freeze service. */
-    if (hid_usage == HID_F11 || hid_usage == HID_F12) {
-        menu_hotkey(hid_usage == HID_F11 ? 1 : 2, pressed);
+    /* F10 (cold boot), F11 (devices menu), F12 (settings menu) are machine
+     * hotkeys, not Atari matrix keys — consume them here and hand off to the
+     * menu thread. */
+    if (hid_usage == HID_F10 || hid_usage == HID_F11 || hid_usage == HID_F12) {
+        int which = (hid_usage == HID_F11) ? 1 : (hid_usage == HID_F12 ? 2 : 3);
+        menu_hotkey(which, pressed);
         return;
     }
 

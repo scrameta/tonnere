@@ -7,12 +7,11 @@
  */
 #include "app_threads.h"
 #include "console_text.h"
-#include "fileselector.h"
-#include "menu.h"
+#include "mainmenu.h"
+#include "machine_config.h"
 #include "menu_input.h"
 
 #include "sd_media.h"
-#include "simplefile.h"
 #include "fpga_bus.h"
 #include "adc_dma.h"
 #include "logger.h"
@@ -115,46 +114,17 @@ void usbin_service_step(void) {
  * App/sd_media.c as sd_media_poll() because it owns state (the SM) plus a
  * hardware adapter, rather than being a bare per-iteration step. */
 
-/* Menu: one UI tick. Also observe the physical console/Reset switches so a
- * hardware Reset can drive a menu action. Real menu ports here in Phase 4. */
-/* F11 (drive selection) / F12 (settings) from the USB keyboard path. The menus
- * themselves are the next Phase 4 step; until they exist the key only runs the
- * freeze service, which is the half of the reference behaviour that is already
- * portable: pause -> freeze -> menu -> restore. When a menu is ported it slots
- * in here around the existing capture/restore, not somewhere else. */
 /*
- * ---- F11 / F12: the menu keys ----
+ * ---- F10 / F11 / F12: the machine/menu hotkeys ----
  *
  * They arrive on the USB thread, which must not block: the menu reads its own
  * input from that same thread, so running it there would deadlock. The hotkey
  * only records the request; the menu thread (lowest priority) runs it, doing
  * what the reference's actions() did around every menu — pause, freeze, menu,
- * restore, unpause.
+ * restore, unpause (or reboot if the menu asked for one).
  */
-static volatile int s_menu_request;        /* 0 none, 1 drive selection, 2 settings */
-static volatile int s_menu_active;         /* 1 while a menu/selector owns screen   */
-static char s_menu_path[64];               /* last chosen path, for the log */
-
-/* struct SimpleFile is opaque outside the FileX adapter (its layout is the
- * adapter's business — FX_FILE plus two paths, ~600-856 bytes), so the handle
- * lives in a generous static buffer sized through the API. */
-#define MENU_FILE_SLOT 1024u
-static uint8_t s_menu_file_mem[MENU_FILE_SLOT] __attribute__((aligned(8)));
-static struct SimpleFile *s_menu_file;
-
-static struct SimpleFile *menu_file_handle(void)
-{
-    if (!s_menu_file) {
-        if (file_struct_size() > (int)sizeof(s_menu_file_mem)) {
-            log_printf("menu: SimpleFile needs %d bytes, have %u\r\n",
-                       file_struct_size(), (unsigned)sizeof(s_menu_file_mem));
-            return 0;
-        }
-        memset(s_menu_file_mem, 0, sizeof(s_menu_file_mem));
-        s_menu_file = (struct SimpleFile *)s_menu_file_mem;
-    }
-    return s_menu_file;
-}
+static volatile int s_menu_request;  /* 0 none, 1 F11 devices, 2 F12 settings, 3 F10 cold boot */
+static volatile int s_menu_active;   /* 1 while a menu/selector owns screen */
 
 int menu_is_active(void)
 {
@@ -166,72 +136,39 @@ void menu_hotkey(int which, int pressed)
     if (!pressed) return;
     if (s_menu_active) {
         /* Pressing F11/F12 while a menu is already open closes it cleanly
-         * instead of queueing a second open behind it. */
-        struct menu_input ev;
-        ev.x = ev.y = ev.fire = ev.key = 0;
-        ev.escape = 1;
-        menu_input_post(&ev);
+         * instead of queueing a second open behind it. Ignore F10 mid-menu. */
+        if (which == 1 || which == 2) {
+            struct menu_input ev;
+            ev.x = ev.y = ev.fire = ev.escape = ev.key = 0;
+            ev.escape = 1;
+            menu_input_post(&ev);
+        }
         return;
     }
-    s_menu_request = (which == 1) ? 1 : 2;
-}
-
-static void menu_display_media(void *menu_data, void *user_data)
-{
-    (void)menu_data; (void)user_data;
-    console_printf("sd card     %s", sd_media_is_mounted() ? "mounted" : "no card");
-}
-
-/* Fire on "choose disk image": run the selector and report what was picked. The
- * file is closed again on purpose — mounting a disk into D1 is Phase 5, and a
- * handle held across a card removal buys nothing in the meantime. */
-static int menu_action_selector(void *menu_data, struct menu_input *in, void *user_data)
-{
-    struct SimpleFile *f;
-
-    (void)menu_data; (void)in; (void)user_data;
-
-    f = menu_file_handle();
-    if (!f) return 1;
-
-    file_init(f);
-    file_selector_filter = filter_disks;
-    file_selector(f);
-    if (file_name(f)[0] != '\0') {
-        strncpy(s_menu_path, file_path(f), sizeof(s_menu_path) - 1);
-        s_menu_path[sizeof(s_menu_path) - 1] = '\0';
-        log_printf("menu: selected %s\r\n", s_menu_path);
-        file_close(f);
+    if (which >= 1 && which <= 3) {
+        s_menu_request = which;
     }
-    return 1;      /* MENU_FLAG_MAYEXIT turns this into "close the menu too" */
 }
-
-static struct menu_entry s_settings_menu[] = {
-    /* display fn, {txt or user_data}, action fn, flags — no action = plain line */
-    { 0, { (const char *)"tonnerexl settings" }, 0, 0 },
-    { menu_display_media, { 0 }, 0, 0 },
-    { 0, { (const char *)"choose disk image" }, menu_action_selector,
-      MENU_FLAG_FIRE | MENU_FLAG_SD | MENU_FLAG_MAYEXIT },
-    { 0, { (const char *)"exit" }, 0, MENU_FLAG_EXIT | MENU_FLAG_FINAL },
-};
 
 static void menu_run(int request)
 {
     int took_pause = !menu_status_core_paused();
+    int menu_res;
     int rc;
 
-    if (request == 1 && !sd_media_is_mounted()) {
-        log_puts("menu: F11 ignored, no SD card mounted\r\n");
+    if (request == 3) {
+        machine_reboot(MACHINE_REBOOT_COLD);
         return;
     }
 
     /* Pause 6502 (matching reference actions(): pause -> freeze -> display ->
-     * menu -> restore -> unpause), release any held Atari keys, then snapshot
-     * Atari RAM + custom-chip mirrors + PORTB before switching ANTIC to our
-     * $0600 menu display list. */
+     * menu -> restore -> unpause/reboot), release any held Atari keys, then
+     * snapshot Atari RAM + custom-chip mirrors + PORTB before switching ANTIC
+     * to our $0600 menu display list. */
     if (took_pause) {
         fpga_core_set_pause(1);
     }
+    fpga_core_set_freezer(0);
     fpga_kbd_clear_all();
     fpga_kbd_flush();
     fpga_kbd_special(0, 0, 0);
@@ -239,6 +176,7 @@ static void menu_run(int request)
     if (freeze_capture_default() != 0) {
         log_printf("menu: freeze capture failed (err=%d), ignoring F%d\r\n",
                    freeze_last_error(), request == 1 ? 11 : 12);
+        fpga_core_set_freezer(machine_get_freezer_enable());
         if (took_pause) {
             fpga_core_set_pause(0);
         }
@@ -252,22 +190,9 @@ static void menu_run(int request)
 
     s_menu_active = 1;
     if (request == 1) {
-        /* Drive selection: the selector straight onto the screen, as F11 did. */
-        struct SimpleFile *f = menu_file_handle();
-
-        if (f) {
-            file_init(f);
-            file_selector_filter = filter_disks;
-            file_selector(f);
-            if (file_name(f)[0] != '\0') {
-                strncpy(s_menu_path, file_path(f), sizeof(s_menu_path) - 1);
-                s_menu_path[sizeof(s_menu_path) - 1] = '\0';
-                log_printf("menu: D1 = %s\r\n", s_menu_path);
-                file_close(f);
-            }
-        }
+        menu_res = mainmenu_devices();
     } else {
-        (void)display_menu("tonnerexl settings\r\n", s_settings_menu, 0, 0);
+        menu_res = mainmenu_settings();
     }
     s_menu_active = 0;
 
@@ -279,11 +204,19 @@ static void menu_run(int request)
         console_init();
     }
     menu_status_note_freeze(0, rc);
-    if (took_pause) {
-        fpga_core_set_pause(0);
+
+    if (menu_res == MAINMENU_RES_COLD_REBOOT) {
+        machine_reboot(MACHINE_REBOOT_COLD);
+    } else if (menu_res == MAINMENU_RES_WARM_REBOOT) {
+        machine_reboot(MACHINE_REBOOT_WARM);
+    } else {
+        fpga_core_set_freezer(machine_get_freezer_enable());
+        if (took_pause) {
+            fpga_core_set_pause(0);
+        }
     }
-    log_printf("menu: F%d closed, restore %d err %d\r\n",
-               request == 1 ? 11 : 12, rc, freeze_last_error());
+    log_printf("menu: F%d closed (res=%d, restore=%d err=%d)\r\n",
+               request == 1 ? 11 : 12, menu_res, rc, freeze_last_error());
 }
 
 /* Freeze/restore toggle. Safe to call from any thread context that may touch
@@ -309,6 +242,13 @@ int menu_freezer_toggle(void) {
 
 
 void menu_service_step(void) {
+    static int s_sd_was_mounted;
+    int sd_now = sd_media_is_mounted();
+    if (s_sd_was_mounted && !sd_now) {
+        mainmenu_clear_drives();
+    }
+    s_sd_was_mounted = sd_now;
+
     uint16_t phys = fpga_console_phys_read();
     (void)phys;
 
