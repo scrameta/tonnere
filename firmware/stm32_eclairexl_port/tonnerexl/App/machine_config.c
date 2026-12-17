@@ -101,6 +101,16 @@ static platform_video_standard_t video_to_standard(uint8_t mode)
                : STANDARD_ORIGINAL;
 }
 
+static platform_video_refresh_t video_to_refresh(platform_video_standard_t std,
+                                                 uint8_t tv_pal)
+{
+    if (tv_pal) return REFRESH_PAL_50;
+    /* scandoubler_hdmi runs 480p at 27.000 MHz / (858 * 525) = 59.940060 Hz,
+     * which matches SI5351_MODE_480_NTSC (REFRESH_NTSC_5994, even MS0=24).
+     * Original analogue modes only exist under REFRESH_NTSC_60. */
+    return (std == STANDARD_ED) ? REFRESH_NTSC_5994 : REFRESH_NTSC_60;
+}
+
 static uint8_t clamp_cpu_turbo(uint8_t speed)
 {
     if (speed <= 1u)  return 1u;
@@ -152,7 +162,7 @@ void machine_config_apply_all(int apply_pll)
         fpga_set_video(s_cfg.video_mode, s_cfg.tv_pal,
                        s_cfg.scanlines, s_cfg.csync);
         s_pll_std    = video_to_standard(s_cfg.video_mode);
-        s_pll_ref    = s_cfg.tv_pal ? REFRESH_PAL_50 : REFRESH_NTSC_60;
+        s_pll_ref    = video_to_refresh(s_pll_std, s_cfg.tv_pal);
         s_pll_inited = 1;
     }
 }
@@ -235,9 +245,10 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
     s_cfg.csync      = csync ? 1u : 0u;
 
     platform_video_standard_t std = video_to_standard(s_cfg.video_mode);
-    platform_video_refresh_t  ref = s_cfg.tv_pal ? REFRESH_PAL_50 : REFRESH_NTSC_60;
+    platform_video_refresh_t  ref = video_to_refresh(std, s_cfg.tv_pal);
     int pll_changed = (!s_pll_inited || std != s_pll_std || ref != s_pll_ref);
     int rc = 0;
+    uint16_t magic = FPGA_IFACE_MAGIC;
 
     if (pll_changed) {
         /* Reprogramming the Si5351 drops FPGA PLL lock briefly, causing
@@ -263,8 +274,10 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
 #if defined(FPGA_BUS_STM32)
             /* Wait for Si5351 lock + reset_gen STABLE_CYCLES (~1.2 ms) + SDRAM init. */
             tx_thread_sleep(5);
+            magic = 0u;
             for (int tries = 0; tries < 50; tries++) {
-                if (fpga_iface_magic() == FPGA_IFACE_MAGIC) break;
+                magic = fpga_iface_magic();
+                if (magic == FPGA_IFACE_MAGIC) break;
                 tx_thread_sleep(1);
             }
 #endif
@@ -288,10 +301,10 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
                        s_cfg.scanlines, s_cfg.csync);
     }
 
-    log_printf("video: mode=%s tv=%s scan=%u csync=%u pll=%s(%d)\r\n",
+    log_printf("video: mode=%s tv=%s scan=%u csync=%u pll=%s(%d) magic=%04X\r\n",
                k_video_name[s_cfg.video_mode], k_tv_name[s_cfg.tv_pal],
                (unsigned)s_cfg.scanlines, (unsigned)s_cfg.csync,
-               pll_changed ? "changed" : "kept", rc);
+               pll_changed ? "changed" : "kept", rc, (unsigned)magic);
     return rc;
 }
 

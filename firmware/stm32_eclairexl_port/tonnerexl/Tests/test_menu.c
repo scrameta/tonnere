@@ -598,7 +598,7 @@ static void test_mainmenu_settings_and_debug(void)
     CHECK_EQ_U32(machine_get_video_mode(), VIDEO_MODE_VGA);
     CHECK_EQ_U32((unsigned)machine_get_tv_pal(), 0u);
     CHECK_EQ_U32((unsigned)host_platform_last_standard(), (unsigned)STANDARD_ED);
-    CHECK_EQ_U32((unsigned)host_platform_last_refresh(), (unsigned)REFRESH_NTSC_60);
+    CHECK_EQ_U32((unsigned)host_platform_last_refresh(), (unsigned)REFRESH_NTSC_5994);
 
     /* Debug menu: type "1a2f" on Addr, move down, type "c5" on Data,
      * toggle 'r', 'w', 'm' hotkeys, Escape. */

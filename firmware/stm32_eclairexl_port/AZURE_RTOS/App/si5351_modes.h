@@ -214,7 +214,7 @@ static inline void si5351_apply_mode(si5351_mode_t mode)
         si5351_write(0x37u, 0x00u);  /* reg  55 */
         si5351_write(0x38u, 0x00u);  /* reg  56 */
         si5351_write(0x39u, 0x53u);  /* reg  57 */
-        si5351_write(SI5351_REG_CLK0_CTRL, 0x4Fu);
+        si5351_write(SI5351_REG_CLK0_CTRL, 0x0Fu);  /* MS0=25 is odd: fractional mode required per AN619 */
         si5351_write(SI5351_REG_CLK1_CTRL, 0x0Fu);
         si5351_write(SI5351_REG_CLK2_CTRL, SI5351_CLK_PDN);  /* unused */
         break;
