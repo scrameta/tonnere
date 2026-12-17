@@ -133,15 +133,19 @@ void file_selector(struct SimpleFile *file)
             struct SimpleDirEntry *sel_entry;
             int start, skip, row, filter_key;
 
-            if (pos < 0) pos = 0;
-            if (pos >= entries) pos = entries - 1;
+            if (entries <= 0) {
+                pos = 0;
+            } else {
+                if (pos < 0) pos = 0;
+                if (pos >= entries) pos = entries - 1;
+            }
 
             /* ---- render the 22-row window ---- */
             start = pos - 10;
             if (start < 0) start = 0;
 
             sel_entry = entry;
-            for (skip = pos; skip > 0; skip--) sel_entry = dir_next(sel_entry);
+            for (skip = pos; skip > 0 && sel_entry; skip--) sel_entry = dir_next(sel_entry);
 
             if (start != prev_start) {
                 console_clear();
@@ -180,6 +184,7 @@ void file_selector(struct SimpleFile *file)
 
             /* ---- input ---- */
             menu_input_wait(&in);
+            if (!sd_media_is_mounted()) { escape = 1; break; }
 
             if (in.key == -1) {                    /* backspace: one less filter char */
                 filter_key = (int)strlen((const char *)filter_keys) - 1;
@@ -219,6 +224,7 @@ void file_selector(struct SimpleFile *file)
                     while (x-- > 0) {
                         if (dir[x] == '/') { dir[x] = '\0'; break; }
                     }
+                    if (dir[0] == '\0') { dir[0] = '/'; dir[1] = '\0'; }
                 } else {
                     strncpy(dir, dir_path(sel), MAX_PATH_LENGTH - 1);
                     dir[MAX_PATH_LENGTH - 1] = '\0';

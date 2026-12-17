@@ -137,6 +137,33 @@ static void test_menu_status_screen(void)
     CHECK_EQ_U32(console_rows_written(), rows);         /* disabled: no work */
 }
 
+static void test_setup_display(void)
+{
+    fpga_bus_init();
+    console_set_screen(CONSOLE_SCREEN_PHYS);
+    CHECK(console_setup_display() == 0);
+
+    const uint8_t *atari = fake_fpga_atari_ptr();
+    /* $0600 display list: 2x blank8, LMS Mode 7 -> $0C40, blank8, LMS Mode 2 -> $0C68 */
+    CHECK_EQ_U32(atari[0x0600], 0x70);
+    CHECK_EQ_U32(atari[0x0602], 0x47);
+    CHECK_EQ_U32(atari[0x0603], 0x40);
+    CHECK_EQ_U32(atari[0x0604], 0x0C);
+    CHECK_EQ_U32(atari[0x0606], 0x42);
+    CHECK_EQ_U32(atari[0x0607], 0x68);
+    CHECK_EQ_U32(atari[0x0608], 0x0C);
+    CHECK_EQ_U32(atari[0x061F], 0x41);   /* JVB $0600 */
+    CHECK_EQ_U32(atari[0x0620], 0x00);
+    CHECK_EQ_U32(atari[0x0621], 0x06);
+
+    /* Custom chips + PORTB configured for OS font at $E000 and DL at $0600 */
+    CHECK_EQ_U32(atari[0xD301], 0xFF);
+    CHECK_EQ_U32(atari[0xD400], 0x22);   /* DMACTL */
+    CHECK_EQ_U32(atari[0xD402], 0x00);   /* DLISTL */
+    CHECK_EQ_U32(atari[0xD403], 0x06);   /* DLISTH */
+    CHECK_EQ_U32(atari[0xD409], 0xE0);   /* CHBASE */
+}
+
 void run_console_text_tests(void)
 {
     test_blank_paint();
@@ -144,5 +171,6 @@ void run_console_text_tests(void)
     test_one_row_per_flush();
     test_line_truncates();
     test_move_screen();
+    test_setup_display();
     test_menu_status_screen();
 }

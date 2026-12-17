@@ -73,6 +73,8 @@ int menu_freezer_toggle(void);
 /* F11 (which=1) / F12 (which=2) from the USB keyboard seam, pressed=1/0. These
  * are menu keys and are consumed there, never injected into the Atari matrix. */
 void menu_hotkey(int which, int pressed);
+/* Non-zero while an interactive menu or file selector owns the screen/input. */
+int  menu_is_active(void);
 
 /* One-time creation of threads + sync objects from a byte pool. */
 UINT app_threads_create(TX_BYTE_POOL *pool);

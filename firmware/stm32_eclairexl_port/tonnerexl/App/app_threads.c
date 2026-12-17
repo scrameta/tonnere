@@ -225,6 +225,8 @@ UINT app_threads_create(TX_BYTE_POOL *pool) {
                          INPUT_QUEUE_MSGS * sizeof(ULONG));
     if (st) { log_printf("queue_create failed: %u\r\n", st); return st; }
 
+    menu_input_init();
+
     st = tx_byte_allocate(pool, &sp, STACK_DRIVE, TX_NO_WAIT);
     if (st) { log_printf("alloc drive stack (%u B) failed: %u\r\n", STACK_DRIVE, st); return st; }
     st = tx_thread_create(&t_drive, "drive", drive_thread_entry, 0, sp, STACK_DRIVE,

@@ -586,7 +586,7 @@ is clear and each source needs a fresh qualifying edge to fire.
 
 | Bit | Edge / source | Meaning |
 | --- | --- | --- |
-| 0 | rising: SIO command line | new SIO command frame beginning |
+| 0 | **falling: SIO command line (1→0, active-low)** | new SIO command frame beginning |
 | 1 | rising: SIO RX not-empty (empty→non-empty) | a byte arrived in the RX FIFO |
 | 2 | rising: SIO TX empty (drain→empty) | transmit finished (FIFO drained) |
 | 3 | rising: POT_RESET | Atari started a POT cycle; enter paddle drive-low/discharge phase |

@@ -22,13 +22,13 @@
  *     paused that is unnecessary, and it would silence POKEY audio the menu may
  *     still want.
  *
- * What is NOT captured yet (both need an FPGA interface that v0.7 lacks):
- *   - 6502 A/X/Y/S/SP/PC: restore leaves the CPU at its reset vector.
- *   - PIA1 PORTB ($D301), the RAM-mirror / base-RAM / bank config the reference
- *     saved at store[0xD300] and set to 0xFF during the copy. Without it a
- *     snapshot of a banked machine (SIDE3, 130XE-style) restores the RAM but not
- *     the banking that made it visible.
- *     TODO(mark): RTL interface for both, then contract v0.8.
+ * What is NOT captured yet (needs an FPGA interface that v0.8 lacks):
+ *   - 6502 A/X/Y/S/SP/PC: save-to-file/load-from-file cannot resume arbitrary
+ *     CPU state across a reset (pausing the 6502 in-place keeps CPU registers
+ *     intact across menu open/close).
+ *
+ * PIA1 PORTB ($D301) IS saved into hdr[92] and set to 0xFF during RAM copy and
+ * restored afterward, matching reference a800/freeze.c.
  *
  * There is deliberately no in-RAM snapshot buffer: 64 KB does not fit in the
  * target's remaining SRAM (~25 KB free), so every operation streams through a
@@ -58,7 +58,7 @@ extern "C" {
  *   12  gtia[32]  ($D000-$D01F write mirror)
  *   44  pokey[32] ($D200-$D21F, POKEY1+POKEY2 mirror, as the reference)
  *   76  antic[16] ($D400-$D40F, as the reference)
- *   92  portb[4]  (reserved, zero — see header note)
+ *   92  portb[4]  (byte 0 = PIA PORTB $D301; bytes 1..3 zero)
  *   96  cpu[8]    (reserved, zero — see header note)
  *   104 ... spare, zero
  * Fields are read and written byte by byte, so no compiler padding can change

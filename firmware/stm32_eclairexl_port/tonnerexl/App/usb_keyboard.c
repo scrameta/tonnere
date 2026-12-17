@@ -155,7 +155,7 @@ void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
         case 0x52: ev.y = -1; break;                 /* up    */
         case 0x51: ev.y =  1; break;                 /* down  */
         case 0x28:                                    /* Enter */
-        case 0x5A: ev.fire = 1; break;                /* keypad Enter */
+        case 0x58: ev.fire = 1; break;                /* keypad Enter */
         case 0x29: ev.escape = 1; break;              /* Escape */
         case 0x2A: ev.key = -1; break;                /* Backspace: filter back */
         default:
@@ -168,6 +168,10 @@ void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
         }
         if (ev.x || ev.y || ev.fire || ev.escape || ev.key) menu_input_post(&ev);
     }
+
+    /* While a menu owns the screen, consume keyboard events so navigation keys
+     * (Enter, Esc, arrows, filter letters) do not leak into the Atari matrix. */
+    if (menu_is_active()) return;
 
     uint8_t code = 255;
 

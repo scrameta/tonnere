@@ -824,7 +824,7 @@ decode_addr : entity work.complete_address_decoder
       if (REG_ADDR_DECODED(48)='1') then  -- AUDIO_ADC
         AUDIO_ADC1_NEXT <= SIGNED(not(ACTION_FIFO_D(11))&ACTION_FIFO_D(10 downto 0));
       end if;
-      if (REG_ADDR_DECODED(59)='1') then  -- AUDIO_ADC
+      if (REG_ADDR_DECODED(49)='1') then  -- AUDIO_ADC
         AUDIO_ADC2_NEXT <= SIGNED(not(ACTION_FIFO_D(11))&ACTION_FIFO_D(10 downto 0));
       end if;
       if (REG_ADDR_DECODED(50)='1') then  -- AUDIO_ADC
@@ -834,7 +834,7 @@ decode_addr : entity work.complete_address_decoder
   end process;
 
   -- Interrupt controller
-  IRQ_EDGE_NEXT(0) <= SIO_COMMAND;
+  IRQ_EDGE_NEXT(0) <= not(SIO_COMMAND);  -- SIO_COMMAND is active-low (falling edge = command start)
   IRQ_EDGE_NEXT(1) <= not(SIO_FIFO_RX_EMPTY);
   IRQ_EDGE_NEXT(2) <= SIO_FIFO_TX_EMPTY;
   IRQ_EDGE_NEXT(3) <= POT_RESET;

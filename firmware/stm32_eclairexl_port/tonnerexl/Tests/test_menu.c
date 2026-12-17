@@ -328,14 +328,14 @@ static void test_hotkey_freezes(void)
     mount_fresh();
     console_init();
 
-    /* The menu holds its pause through the diagnostic page; with the page off
-     * the request must be refused rather than freezing a running 6502. */
+    /* Diagnostic page enabled: core starts paused and stays paused on return. */
     menu_status_enable(1);
     menu_status_step();
 
     for (a = 0x4000; a < 0x5000; a += 4) {
         CHECK(fpga_atari_write8(a, (uint8_t)(a * 7 + 3)) == FPGA_OK);
     }
+    CHECK(fpga_atari_write8(0xD301, 0xFE) == FPGA_OK);
 
     /* F11 on the USB thread must be *consumed* there — the 800XL keyboard matrix
      * has no function keys, so injecting one would put a stray key into the
@@ -354,6 +354,8 @@ static void test_hotkey_freezes(void)
     uint8_t v = 0;
     CHECK(fpga_atari_read8(0x4ABC, &v) == FPGA_OK);
     CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3)); /* captured and restored */
+    CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK);
+    CHECK_EQ_U32(v, 0xFF);                      /* diagnostic screen re-installed DL */
     CHECK(menu_status_core_paused());           /* still paused, page still up */
     for (int i = 0; i < 4; i++)
         CHECK_EQ_U32(fake_fpga_get_reg((enum fpga_reg_index)(REG_KBD0 + i)), kbd_before[i]);
@@ -371,14 +373,25 @@ static void test_hotkey_freezes(void)
     CHECK(fpga_atari_read8(0x4ABC, &v) == FPGA_OK);
     CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3));
 
-    /* With the page off the request is refused, not honoured. */
+    /* Normal running Atari (diagnostic page off): F11/F12 pauses the 6502,
+     * freezes RAM + PORTB, installs the menu DL, runs the menu, restores RAM +
+     * PORTB, and unpauses the 6502 on exit. */
     menu_status_enable(0);
     menu_status_step();
     CHECK(!menu_status_core_paused());
-    usb_keyboard_key_event(0x44, 1);
-    usb_keyboard_key_event(0x44, 0);
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_PAUSE_BIT)) == 0);
+    CHECK(fpga_atari_write8(0xD301, 0xFD) == FPGA_OK);
+
+    run_script(script_esc);
+    usb_keyboard_key_event(0x45, 1);            /* HID F12 press while Atari running */
+    usb_keyboard_key_event(0x45, 0);
     menu_service_step();
-    CHECK(!menu_status_core_paused());
+
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_PAUSE_BIT)) == 0); /* unpaused */
+    CHECK(fpga_atari_read8(0x4ABC, &v) == FPGA_OK);
+    CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3)); /* RAM intact */
+    CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK);
+    CHECK_EQ_U32(v, 0xFD);                      /* PORTB restored */
 
     unmount();
 }

@@ -238,6 +238,9 @@ int platform_set_video(platform_video_standard_t s, platform_video_refresh_t r) 
     int mode = video_to_pll(s,r);
     if (mode >=0)
     {
+        pca9546_select(2);
+        si5351_apply_mode(mode);
+        pca9546_select(3);
         si5351_apply_mode(mode);
         return 0;
     }

@@ -23,6 +23,7 @@ static const uint32_t SEG_LEN[SEG_COUNT]   = {0xD000u, 0x2800u};
 
 #define GTIA_BASE   0xD000u
 #define POKEY_BASE  0xD200u
+#define PIA_PORTB   0xD301u
 #define ANTIC_BASE  0xD400u
 #define GTIA_REGS   32u
 #define POKEY_REGS  32u   /* POKEY1 + POKEY2 mirror, as the reference */
@@ -137,7 +138,10 @@ static void mirror_read(uint8_t *hdr) {
         fpga_atari_mirror_read8(ANTIC_BASE + i, &v);
         hdr[H_ANTIC + i] = v;
     }
-    /* hdr[H_PORTB..] and hdr[H_CPU..] stay zero: no interface for them yet. */
+    uint8_t portb = 0xFFu;
+    fpga_atari_read8(PIA_PORTB, &portb);
+    hdr[H_PORTB] = portb;
+    /* hdr[H_CPU..] stays zero: no interface for 6502 regs yet. */
 }
 
 static void mirror_write(const uint8_t *hdr) {
@@ -148,6 +152,7 @@ static void mirror_write(const uint8_t *hdr) {
         fpga_atari_write8(POKEY_BASE + i, hdr[H_POKEY + i]);
     for (uint32_t i = 0; i < ANTIC_REGS; i++)
         fpga_atari_write8(ANTIC_BASE + i, hdr[H_ANTIC + i]);
+    fpga_atari_write8(PIA_PORTB, hdr[H_PORTB]);
 }
 
 /* ---- capture / restore ---- */
@@ -160,6 +165,9 @@ static int capture_core(dest_t *d) {
     mirror_read(s_hdr);
     if (dest_write(d, s_hdr, sizeof s_hdr) != 0) return -1;
     s_bytes += FREEZE_HEADER_BYTES;
+
+    /* Map base RAM + OS ROM before copying the 64 KB window (reference a800/freeze.c). */
+    fpga_atari_write8(PIA_PORTB, 0xFFu);
 
     for (int s = 0; s < SEG_COUNT; s++) {
         for (uint32_t i = 0; i < SEG_LEN[s]; i += FREEZE_CHUNK_BYTES) {
@@ -182,6 +190,9 @@ static int restore_core(dest_t *d) {
         s_err = -1;      /* not our image, or a newer format: refuse, don't guess */
         return -1;
     }
+    /* Match capture's PORTB=0xFF mapping while restoring RAM, then restore PORTB last. */
+    fpga_atari_write8(PIA_PORTB, 0xFFu);
+
     for (int s = 0; s < SEG_COUNT; s++) {
         for (uint32_t i = 0; i < SEG_LEN[s]; i += FREEZE_CHUNK_BYTES) {
             if (dest_read(d, s_page, FREEZE_CHUNK_BYTES) != 0) return -1;

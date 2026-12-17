@@ -132,12 +132,14 @@ void usbin_service_step(void) {
  * restore, unpause.
  */
 static volatile int s_menu_request;        /* 0 none, 1 drive selection, 2 settings */
+static volatile int s_menu_active;         /* 1 while a menu/selector owns screen   */
 static char s_menu_path[64];               /* last chosen path, for the log */
 
 /* struct SimpleFile is opaque outside the FileX adapter (its layout is the
- * adapter's business), so the handle lives in a static buffer sized through the
- * API rather than as a declared instance. */
-static uint8_t s_menu_file_mem[192] __attribute__((aligned(8)));
+ * adapter's business — FX_FILE plus two paths, ~600-856 bytes), so the handle
+ * lives in a generous static buffer sized through the API. */
+#define MENU_FILE_SLOT 1024u
+static uint8_t s_menu_file_mem[MENU_FILE_SLOT] __attribute__((aligned(8)));
 static struct SimpleFile *s_menu_file;
 
 static struct SimpleFile *menu_file_handle(void)
@@ -154,9 +156,24 @@ static struct SimpleFile *menu_file_handle(void)
     return s_menu_file;
 }
 
+int menu_is_active(void)
+{
+    return s_menu_active != 0;
+}
+
 void menu_hotkey(int which, int pressed)
 {
-    if (pressed) s_menu_request = (which == 1) ? 1 : 2;
+    if (!pressed) return;
+    if (s_menu_active) {
+        /* Pressing F11/F12 while a menu is already open closes it cleanly
+         * instead of queueing a second open behind it. */
+        struct menu_input ev;
+        ev.x = ev.y = ev.fire = ev.key = 0;
+        ev.escape = 1;
+        menu_input_post(&ev);
+        return;
+    }
+    s_menu_request = (which == 1) ? 1 : 2;
 }
 
 static void menu_display_media(void *menu_data, void *user_data)
@@ -198,35 +215,37 @@ static struct menu_entry s_settings_menu[] = {
     { 0, { (const char *)"exit" }, 0, MENU_FLAG_EXIT | MENU_FLAG_FINAL },
 };
 
-/* The menu only makes sense with the machine stopped, and the pause is held by
- * the menu page (menu_status.c), so a request that arrives while the page is off
- * is refused rather than freezing a running 6502 — the same rule
- * menu_freezer_toggle() applies. */
-static int menu_freeze_in(void)
-{
-    if (!menu_status_core_paused()) return -1;
-    if (freeze_capture_default() != 0) return -1;
-    menu_status_note_freeze(1, 0);
-    return 0;
-}
-
-static int menu_freeze_out(void)
-{
-    int rc = freeze_restore_default();
-    menu_status_note_freeze(0, rc);
-    return rc;
-}
-
 static void menu_run(int request)
 {
+    int took_pause = !menu_status_core_paused();
     int rc;
 
-    if (menu_freeze_in() != 0) {
-        log_printf("menu: cannot pause/capture, ignoring F%d\r\n",
-                   request == 1 ? 11 : 12);
+    /* Pause 6502 (matching reference actions(): pause -> freeze -> display ->
+     * menu -> restore -> unpause), release any held Atari keys, then snapshot
+     * Atari RAM + custom-chip mirrors + PORTB before switching ANTIC to our
+     * $0600 menu display list. */
+    if (took_pause) {
+        fpga_core_set_pause(1);
+    }
+    fpga_kbd_clear_all();
+    fpga_kbd_flush();
+    fpga_kbd_special(0, 0, 0);
+
+    if (freeze_capture_default() != 0) {
+        log_printf("menu: freeze capture failed (err=%d), ignoring F%d\r\n",
+                   freeze_last_error(), request == 1 ? 11 : 12);
+        if (took_pause) {
+            fpga_core_set_pause(0);
+        }
         return;
     }
+    menu_status_note_freeze(1, 0);
 
+    console_setup_display();
+    console_init();
+    console_flush();
+
+    s_menu_active = 1;
     if (request == 1) {
         /* Drive selection: the selector straight onto the screen, as F11 did. */
         struct SimpleFile *f = menu_file_handle();
@@ -245,8 +264,19 @@ static void menu_run(int request)
     } else {
         (void)display_menu("tonnerexl settings\r\n", s_settings_menu, 0, 0);
     }
+    s_menu_active = 0;
 
-    rc = menu_freeze_out();
+    rc = freeze_restore_default();
+    if (!took_pause) {
+        /* Diagnostic screen was active before the menu: put its display list
+         * back and force an immediate repaint on the next menu tick. */
+        console_setup_display();
+        console_init();
+    }
+    menu_status_note_freeze(0, rc);
+    if (took_pause) {
+        fpga_core_set_pause(0);
+    }
     log_printf("menu: F%d closed, restore %d err %d\r\n",
                request == 1 ? 11 : 12, rc, freeze_last_error());
 }

@@ -28,7 +28,7 @@
 #define MENU_STATUS_PAUSE_CORE 1
 #endif
 
-static int      s_enabled = 1;
+static int      s_enabled = 0;
 static int      s_drawn;
 static int      s_paused;
 static unsigned s_steps;
@@ -103,7 +103,7 @@ void menu_status_note_freeze(int frozen, int rc)
     s_freeze_rc = rc;
     /* Force the next step to repaint rather than waiting out the refresh
      * window: the button press should be on screen immediately. */
-    s_refresh = MENU_STATUS_REFRESH_STEPS;
+    if (s_enabled) s_refresh = MENU_STATUS_REFRESH_STEPS;
 }
 
 void menu_status_step(void)
@@ -113,10 +113,12 @@ void menu_status_step(void)
     int first = !s_drawn;
     if (first) {
         s_drawn = 1;
+        s_refresh = 0;
 #if MENU_STATUS_PAUSE_CORE
         fpga_core_set_pause(1);
         s_paused = 1;
 #endif
+        console_setup_display();
         console_init();
         log_printf("menu: diagnostic screen at Atari 0x%04X, core %s\r\n",
                    (unsigned)console_screen(), s_paused ? "paused" : "running");

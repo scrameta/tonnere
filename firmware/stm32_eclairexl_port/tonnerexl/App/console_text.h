@@ -44,6 +44,12 @@
 #define CONSOLE_SCREEN_PHYS 0x0C40u
 #endif
 
+/* Install the EclaireXL 24-row ANTIC display list at $0600, switch PORTB to
+ * 0xFF (OS ROM font at $E000), clear GTIA/POKEY/ANTIC, and program DLIST,
+ * CHBASE, DMACTL and menu colors so ANTIC renders console_screen(). Call after
+ * freeze_capture_default() and before drawing a menu. Returns 0 on success. */
+int console_setup_display(void);
+
 void console_init(void);                  /* blank the screen, home the cursor */
 void console_clear(void);                 /* blank, keep cursor where it is    */
 

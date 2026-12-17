@@ -62,6 +62,70 @@ static void mark_dirty(int row)
     s_dirty |= 1u << (unsigned)row;
 }
 
+/* Atari hardware register addresses (reference regs.h / a800/freeze.c). */
+#define ATARI_DL_ADDR   0x0600u
+#define ATARI_GTIA      0xD000u
+#define ATARI_COLPF0    0xD016u
+#define ATARI_COLPF1    0xD017u
+#define ATARI_COLPF2    0xD018u
+#define ATARI_COLPF3    0xD019u
+#define ATARI_COLBK     0xD01Au
+#define ATARI_PRIOR     0xD01Bu
+#define ATARI_POKEY     0xD200u
+#define ATARI_SKCTL     0xD20Fu
+#define ATARI_PORTB     0xD301u
+#define ATARI_ANTIC     0xD400u
+#define ATARI_DMACTL    0xD400u
+#define ATARI_CHACTL    0xD401u
+#define ATARI_DLISTL    0xD402u
+#define ATARI_DLISTH    0xD403u
+#define ATARI_CHBASE    0xD409u
+
+int console_setup_display(void)
+{
+    /* EclaireXL menu display list (a800/freeze.c):
+     *   row 0      : ANTIC Mode 7 (20-char double-height title) at s_screen
+     *   rows 1..23 : 23 lines of ANTIC Mode 2 (40-char text) at s_screen + 40 */
+    uint32_t row0 = s_screen;
+    uint32_t row1 = s_screen + CONSOLE_COLS;
+    uint8_t dl[34] = {
+        0x70, 0x70,
+        0x47, (uint8_t)(row0 & 0xFFu), (uint8_t)((row0 >> 8) & 0xFFu),
+        0x70,
+        0x42, (uint8_t)(row1 & 0xFFu), (uint8_t)((row1 >> 8) & 0xFFu),
+        0x02, 0x02, 0x02, 0x02, 0x02,
+        0x02, 0x02, 0x02, 0x02, 0x02,
+        0x02, 0x02, 0x02, 0x02, 0x02,
+        0x02, 0x02, 0x02, 0x02, 0x02,
+        0x02, 0x02,
+        0x41, (uint8_t)(ATARI_DL_ADDR & 0xFFu), (uint8_t)((ATARI_DL_ADDR >> 8) & 0xFFu)
+    };
+
+    /* Put custom chips in a clean, silent state and map OS ROM ($E000 font). */
+    if (fpga_atari_fill8(ATARI_GTIA,  0x00u, 0x20u) != FPGA_OK) return -1;
+    if (fpga_atari_fill8(ATARI_POKEY, 0x00u, 0x20u) != FPGA_OK) return -1;
+    if (fpga_atari_fill8(ATARI_ANTIC, 0x00u, 0x10u) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_PORTB, 0xFFu) != FPGA_OK) return -1;
+
+    /* Write the display list at $0600 and point ANTIC/GTIA at it. */
+    if (fpga_atari_write(ATARI_DL_ADDR, dl, sizeof dl) != FPGA_OK) return -1;
+
+    if (fpga_atari_write8(ATARI_DLISTH, (uint8_t)((ATARI_DL_ADDR >> 8) & 0xFFu)) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_DLISTL, (uint8_t)(ATARI_DL_ADDR & 0xFFu)) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_COLBK,  0x00u) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_COLPF0, 0x2Fu) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_COLPF1, 0x3Fu) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_COLPF2, 0x00u) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_COLPF3, 0x1Fu) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_PRIOR,  0x00u) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_CHBASE, 0xE0u) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_DMACTL, 0x22u) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_SKCTL,  0x03u) != FPGA_OK) return -1;
+    if (fpga_atari_write8(ATARI_CHACTL, 0x02u) != FPGA_OK) return -1;
+
+    return 0;
+}
+
 void console_init(void)
 {
     memset(s_scr, 0, sizeof s_scr);

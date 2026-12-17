@@ -132,6 +132,10 @@ static void test_freeze_store_roundtrip(void) {
     CHECK(fpga_atari_mirror_read8(0xD21F, &v) == FPGA_OK && v == 0x87);
     CHECK(fpga_atari_mirror_read8(0xD400, &v) == FPGA_OK && v == 0x90);
     CHECK(fpga_atari_mirror_read8(0xD40F, &v) == FPGA_OK && v == 0x9F);
+    /* PORTB ($D301) was poisoned to 0xEE before capture, forced to 0xFF during
+     * copy, and restored to 0xEE afterward. */
+    CHECK_EQ_U32(store[92], 0xEE);
+    CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK && v == 0xEE);
 }
 
 static void test_freeze_rejects_foreign_store(void) {

@@ -273,7 +273,7 @@ enum fpga_sio_index {
 /* IRQ controller source bits (edge-triggered; see docs/fpga_interface.md §6).
  * Each source latches on the SPECIFIC edge noted — one edge, not a level.
  * Most are rising; POT_RESET is deliberately FALLING. */
-#define IRQ_SIO_CMD_BIT       0   /* rising:  new SIO command frame           */
+#define IRQ_SIO_CMD_BIT       0   /* FALLING: new SIO command frame (active-low) */
 #define IRQ_SIO_RX_BIT        1   /* rising:  RX FIFO empty->non-empty        */
 #define IRQ_SIO_TX_BIT        2   /* rising:  TX FIFO drained (drain->empty)  */
 #define IRQ_POT_RESET_LH_BIT  3   /* rising:  POT_RESET — enter paddle discharge  */
