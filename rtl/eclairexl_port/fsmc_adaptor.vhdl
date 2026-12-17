@@ -150,7 +150,8 @@ architecture vhdl of fsmc_adaptor is
   signal SIO_SELECT  : std_logic;
   signal NO_SELECT   : std_logic;
   signal MEMORY_READY : std_logic;
-
+  signal ADDRESS_SHIFT : std_logic;
+  
   -- Register file (CLK domain), _REG/_NEXT pairs
   signal CONTROL_REG,          CONTROL_NEXT          : std_logic_vector(3 downto 0);
   signal RAMCONFIG_REG,        RAMCONFIG_NEXT        : std_logic_vector(2 downto 0);
@@ -463,6 +464,7 @@ begin
   -- Convert from the FPGA adress to our legacy FPGA address and device selects
   process(FPGA_ADDRESS)
   begin
+    ADDRESS_SHIFT <= '0';
     DMA_SELECT <= '1';
     REG_SELECT <= '0';
     SIO_SELECT <= '0';
@@ -513,8 +515,7 @@ begin
       case FPGA_ADDRESS(18 downto 16) is
       when "000" =>
         -- Atari window
-        LEGACY_FPGA_ADDRESS(15 downto 0) <= LEGACY_FPGA_ADDRESS(16 downto 1);
-        LEGACY_FPGA_ADDRESS(16) <= '0';
+        ADDRESS_SHIFT <= '1';
       when "110" =>
         DMA_SELECT <= '0';
         SIO_SELECT <= '1';
@@ -530,9 +531,18 @@ begin
       NO_SELECT <= '1';
     end case;
   end process;
-
-  DMA_ADDR_FETCH_NEXT(0) <= ACTION_ADDR_L;
-  DMA_ADDR_FETCH_NEXT(23 downto 1) <= LEGACY_FPGA_ADDRESS(22 downto 0);
+  
+  process(ADDRESS_SHIFT, LEGACY_FPGA_ADDRESS, ACTION_ADDR_L)
+  begin
+	  if (ADDRESS_SHIFT = '1') then
+		 DMA_ADDR_FETCH_NEXT(22 downto 0) <= LEGACY_FPGA_ADDRESS(22 downto 0);
+		 DMA_ADDR_FETCH_NEXT(23) <= '0';
+	  else
+		 DMA_ADDR_FETCH_NEXT(0) <= ACTION_ADDR_L;
+		 DMA_ADDR_FETCH_NEXT(23 downto 1) <= LEGACY_FPGA_ADDRESS(22 downto 0);
+	  end if;
+  end process;
+  
   DMA_DATA_OUT_NEXT <= ACTION_FIFO_D;
   DMA_FETCH_NEXT <= DMA_SELECT and (ACTION_READ_ENABLE or ACTION_WRITE_ENABLE) and not MEMORY_READY;
   DMA_16BIT_WIDTH_NEXT <= ACTION_16BIT;
