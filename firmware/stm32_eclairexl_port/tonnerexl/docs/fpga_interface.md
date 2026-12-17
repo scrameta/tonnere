@@ -14,13 +14,14 @@ both sides. **TODO(mark)** marks values the RTL/board decides.
   `HADDR[1]`), so byte-packed addressing cannot distinguish odd vs even Atari
   read addresses or select a byte read cycle.
 - Fixed-region slot `000` (`0x60F0_0000 .. 0x60F1_FFFF`, 64K words = 128 KB) now
-  maps **one Atari byte address per 16-bit FSMC halfword** (`FPGA_ATARI_WORD[addr]`),
+  maps **one Atari byte address per 16-bit FSMC halfword** (`0x60F0_0000 + 2*a`),
   putting all 16 Atari address bits directly on `FSMC_A[15:0]`:
-  - **Write** `FPGA_ATARI_WORD[addr] = val`: executes a single 8-bit Atari write
-    of `val[7:0]` at `addr` (even or odd).
-  - **Read** `w = FPGA_ATARI_WORD[addr]`: returns the live Atari byte in `w[7:0]`
-    and the cached write-only custom-chip register (`CACHE_GTIA` / `CACHE_POKEY` /
-    `CACHE_ANTIC`, or `0xFF` elsewhere) in `w[15:8]`.
+  - **Write** `*FPGA_ATARI_BYTE_W(a) = val` (8-bit `STRB` to even byte `2*a`):
+    drives `FSMC_NBL = "10"` so the RTL executes a single 8-bit Atari write of
+    `val` at `a` (even or odd) without touching `a + 1`.
+  - **Read** `w = FPGA_ATARI_WORD[a]` (16-bit `LDRH`): returns the live Atari
+    byte in `w[7:0]` and the cached write-only custom-chip register (`CACHE_GTIA`
+    / `CACHE_POKEY` / `CACHE_ANTIC`, or `0xFF` elsewhere) in `w[15:8]`.
 - Fixed-region slot `001` (`FPGA_WIN_ATARI_MIRROR`) is removed and returned to
   the spare pool; `fpga_atari_mirror_read*()` reads the high byte of
   `FPGA_ATARI_WORD[addr]` from slot `000`.
@@ -670,13 +671,16 @@ without relying on `FSMC_NBL`, each Atari address `a` (`0x0000..0xFFFF`) is
 mapped to halfword `FPGA_ATARI_WORD[a]` (`0x60F0_0000 + 2*a`), putting the full
 16-bit Atari address on `FSMC_A[15:0]`.
 
-**Writes.** `FPGA_ATARI_WORD[a] = byte` carries the 8-bit value in bits `[7:0]`.
-The RTL decodes slot `000` as an 8-bit Atari DMA write to `DMA_ADDR = 0x00 &
-FSMC_A[15:0]` (`DMA_8BIT_WIDTH = 1`, `DMA_16BIT_WIDTH = 0`), touching only
-address `a` with no read-modify-write and no spill into `a + 1`.
+**Writes.** `*FPGA_ATARI_BYTE_W(a) = byte` issues an 8-bit `STRB` to even byte
+`0x60F0_0000 + 2*a`, driving `FSMC_NBL = "10"` (`ACTION_8BIT = 1`,
+`ACTION_16BIT = 0`). The RTL passes `DMA_ADDR = 0x00 & FSMC_A[15:0]` unshifted
+(`ADDRESS_SHIFT = 1`), executing a single 8-bit Atari write to `a` with no
+read-modify-write and no spill into `a + 1`.
 
-**Reads.** `w = FPGA_ATARI_WORD[a]` executes a single 8-bit Atari DMA read at
-`0x00 & FSMC_A[15:0]` and returns the core's full 16-bit `MEMORY_DATA(15:0)`:
+**Reads.** `w = FPGA_ATARI_WORD[a]` issues a 16-bit `LDRH` at `0x60F0_0000 + 2*a`
+(`FSMC_NBL = "00"`, `DMA_8BIT_WIDTH = 0`, `DMA_16BIT_WIDTH = 1`) with
+`DMA_ADDR = 0x00 & FSMC_A[15:0]` and returns the core's full 16-bit
+`MEMORY_DATA(15:0)`:
 - `w[7:0]` — live Atari read byte (`RAM`, `ROM`, `PIA`, `GTIA`, `POKEY`, `ANTIC`).
 - `w[15:8]` — cached write-only custom-chip register (`CACHE_GTIA_DATA`,
   `CACHE_POKEY_DATA`, `CACHE_ANTIC_DATA`; `0xFF` elsewhere).

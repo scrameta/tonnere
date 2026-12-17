@@ -126,21 +126,22 @@ void fpga_freeze_data_ctrl(uint8_t data, int rd_, int wr_, int match) {
 }
 
 /* ---- Atari window block copy ------------------------------------------
- * One 16-bit FSMC halfword per Atari address (contract v0.9, §8).
+ * One 16-bit FSMC slot per Atari address (contract v0.9, §8).
  *
- * Each Atari byte address 0x0000..0xFFFF maps to FPGA_ATARI_WORD[addr] in
+ * Each Atari byte address 0x0000..0xFFFF maps to halfword offset `addr` in
  * fixed-region slot 000 so FSMC_A[15:0] carries all 16 Atari address bits
  * without relying on FSMC_NBL (which STM32F407 always drives 00 on reads).
  *
- * Writes: FPGA_ATARI_WORD[addr] = byte puts the payload in bits [7:0]; the RTL
- * executes a single 8-bit Atari write at `addr`.
+ * Writes: 8-bit byte write (STRB) to the even byte of word `addr`
+ * (FPGA_ATARI_BYTE_W(addr)), driving FSMC_NBL="10" so the RTL issues a single
+ * 8-bit Atari write at `addr` without touching `addr + 1`.
  *
- * Reads: FPGA_ATARI_WORD[addr] returns the live Atari byte in bits [7:0] and
- * the cached write-only custom-chip register (CACHE_GTIA/POKEY/ANTIC) in bits
- * [15:8]. */
+ * Reads: 16-bit halfword read (LDRH) of FPGA_ATARI_WORD[addr] returns the live
+ * Atari byte in bits [7:0] and the cached write-only custom-chip register
+ * (CACHE_GTIA/POKEY/ANTIC) in bits [15:8]. */
 static void atari_copy_to(uint32_t off, const uint8_t *buf, size_t len) {
-    volatile uint16_t *w = FPGA_ATARI_WORD + off;
-    for (size_t i = 0; i < len; i++) w[i] = buf[i];
+    volatile uint8_t *b = FPGA_ATARI_BYTE_W(off);
+    for (size_t i = 0; i < len; i++) b[i << 1] = buf[i];
 }
 static void atari_copy_from(uint32_t off, uint8_t *buf, size_t len) {
     volatile const uint16_t *w = FPGA_ATARI_WORD + off;
@@ -166,7 +167,7 @@ fpga_status_t fpga_atari_read(uint32_t off, void *dst, size_t len) {
 
 fpga_status_t fpga_atari_write8(uint32_t addr, uint8_t value) {
     if (addr >= FPGA_WIN_ATARI_BYTES) return FPGA_ERR_RANGE;
-    FPGA_ATARI_WORD[addr] = value;
+    *FPGA_ATARI_BYTE_W(addr) = value;
     return FPGA_OK;
 }
 fpga_status_t fpga_atari_read8(uint32_t addr, uint8_t *out) {
@@ -177,8 +178,8 @@ fpga_status_t fpga_atari_read8(uint32_t addr, uint8_t *out) {
 fpga_status_t fpga_atari_fill8(uint32_t addr, uint8_t value, size_t len) {
     if (addr > FPGA_WIN_ATARI_BYTES || len > FPGA_WIN_ATARI_BYTES - addr) return FPGA_ERR_RANGE;
     lock();
-    volatile uint16_t *w = FPGA_ATARI_WORD + addr;
-    for (size_t i = 0; i < len; i++) w[i] = value;
+    volatile uint8_t *b = FPGA_ATARI_BYTE_W(addr);
+    for (size_t i = 0; i < len; i++) b[i << 1] = value;
     unlock();
     return FPGA_OK;
 }

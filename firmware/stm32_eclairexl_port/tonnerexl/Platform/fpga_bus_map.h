@@ -57,13 +57,18 @@
  * reads and HADDR[0] is not wired to the FPGA, so byte-packed addressing cannot
  * distinguish odd vs even Atari read addresses. Mapping one Atari byte per
  * 16-bit FSMC word puts the full 16-bit Atari address on FSMC_A[15:0]:
- *   - Write FPGA_ATARI_WORD[addr] = val: writes low byte (val & 0xFF) to addr.
- *   - Read  w = FPGA_ATARI_WORD[addr]:
+ *   - Read  w = FPGA_ATARI_WORD[addr] (16-bit LDRH):
  *       w & 0xFF         -> live Atari byte at addr (RAM/ROM/PIA/GTIA/POKEY/ANTIC)
  *       (w >> 8) & 0xFF  -> cached write-only custom-chip register at addr
- *                           (CACHE_GTIA / CACHE_POKEY / CACHE_ANTIC; 0xFF elsewhere) */
+ *                           (CACHE_GTIA / CACHE_POKEY / CACHE_ANTIC; 0xFF elsewhere)
+ *   - Write *FPGA_ATARI_BYTE_W(addr) = val (8-bit STRB at even byte 2*addr):
+ *       drives FSMC_NBL="10" so the RTL issues a true 8-bit write to `addr`
+ *       without touching `addr + 1`. (FPGA_ATARI_WORD is const to prevent
+ *       accidental 16-bit STRH writes.) */
 #define FPGA_ATARI_WORD \
-    ((volatile uint16_t *)(FPGA_BUS_BASE + FPGA_WIN_ATARI))
+    ((volatile const uint16_t *)(FPGA_BUS_BASE + FPGA_WIN_ATARI))
+#define FPGA_ATARI_BYTE_W(addr) \
+    ((volatile uint8_t *)(FPGA_BUS_BASE + FPGA_WIN_ATARI + ((uint32_t)(addr) << 1)))
 
 /* SIO handler register absolute address, given its logical index. */
 #define FPGA_SIO_ADDR(idx) \
