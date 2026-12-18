@@ -42,6 +42,7 @@
 
 platform_video_standard_t host_platform_last_standard(void);
 platform_video_refresh_t  host_platform_last_refresh(void);
+const char               *host_platform_last_esp_cmd(void);
 
 #define ARENA_BYTES (8u * 1024u)
 #define SCRIPT_MAX  32u
@@ -466,6 +467,18 @@ static void test_machine_config_and_reboot(void)
     CHECK_EQ_U32((unsigned)host_platform_last_standard(), (unsigned)STANDARD_ORIGINAL);
     CHECK_EQ_U32((unsigned)host_platform_last_refresh(), (unsigned)REFRESH_NTSC_60);
 
+    /* FujiNet SIO mode sends @FN commands over USART6 */
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_ON);
+    machine_set_fujinet_mode(FUJINET_MODE_NODISK);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_NODISK);
+    CHECK(strcmp(host_platform_last_esp_cmd(), "@FN SIO ON\r\n@FN DRIVES OFF\r\n") == 0);
+    machine_set_fujinet_mode(FUJINET_MODE_OFF);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_OFF);
+    CHECK(strcmp(host_platform_last_esp_cmd(), "@FN SIO OFF\r\n") == 0);
+    machine_set_fujinet_mode(FUJINET_MODE_ON);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_ON);
+    CHECK(strcmp(host_platform_last_esp_cmd(), "@FN SIO ON\r\n@FN DRIVES ON\r\n") == 0);
+
     /* Warm reboot preserves $0080; cold reboot clears $0000-$03FF */
     CHECK(fpga_atari_write8(0x0080, 0x5Au) == FPGA_OK);
     machine_reboot(MACHINE_REBOOT_WARM);
@@ -570,6 +583,7 @@ static void test_mainmenu_settings_and_debug(void)
      * row 0 (CPU): Right -> 2x, Right -> 4x, Fire -> VB only
      * row 1 (Drive Turbo): Down, Right -> Fast(6), Right -> Fast(5)
      * row 2 (System): Down, Right -> 128K, Right -> 320K(Compy)
+     * row 3 (FujiNet): Down, Right -> NoDisk
      * hotkeys: 'n' (NTSC) + 'v' (VGA) -> immediate apply
      * Esc -> exit with RESUME */
     static const struct menu_input settings_evs[] = {
@@ -582,6 +596,8 @@ static void test_mainmenu_settings_and_debug(void)
         {  0, 1, 0, 0, 0   }, /* -> System */
         {  1, 0, 0, 0, 0   }, /* 128K */
         {  1, 0, 0, 0, 0   }, /* 320K(Compy) */
+        {  0, 1, 0, 0, 0   }, /* -> FujiNet */
+        {  1, 0, 0, 0, 0   }, /* NoDisk */
         {  0, 0, 0, 0, 'n' }, /* hotkey NTSC (lowercase) */
         {  0, 0, 0, 0, 'v' }, /* hotkey VGA  (lowercase) */
         {  0, 0, 0, 1, 0   }, /* Escape */
@@ -596,6 +612,8 @@ static void test_mainmenu_settings_and_debug(void)
     CHECK_EQ_U32(machine_get_drive_turbo(), 2u);
     CHECK_EQ_U32(machine_get_ram_select(), 2u);
     CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 2u);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_NODISK);
+    CHECK(strcmp(host_platform_last_esp_cmd(), "@FN SIO ON\r\n@FN DRIVES OFF\r\n") == 0);
     CHECK_EQ_U32(machine_get_video_mode(), VIDEO_MODE_VGA);
     CHECK_EQ_U32((unsigned)machine_get_tv_pal(), 0u);
     CHECK_EQ_U32((unsigned)host_platform_last_standard(), (unsigned)STANDARD_ED);

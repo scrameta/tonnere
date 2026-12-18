@@ -37,6 +37,14 @@ enum machine_video_mode {
 /* Drive turbo index bounds (0=Standard, 1=Fast(6) .. 7=Fast(0)). */
 #define MACHINE_MAX_DRIVE_TURBO 7u
 
+/* Onboard ESP32 FujiNet SIO control (sent over USART6 @ 460800 via @FN cmds). */
+enum machine_fujinet_mode {
+    FUJINET_MODE_ON     = 0,  /* Full FujiNet SIO active                  */
+    FUJINET_MODE_NODISK = 1,  /* FujiNet ignores D1..D15, keeps 0x70/N:/R:*/
+    FUJINET_MODE_OFF    = 2,  /* FujiNet ignores all SIO traffic          */
+    FUJINET_MODE_MAX    = 2
+};
+
 /* Reboot modes (matching reference reboot(cold)). */
 #define MACHINE_REBOOT_WARM     0   /* pulse reset only                      */
 #define MACHINE_REBOOT_COLD     1   /* clear base RAM + $D500 cart reset     */
@@ -82,6 +90,11 @@ const char *machine_tv_standard_str(int tv_pal);
 /* Emulated cartridge mode (0 = off, else TC_MODE_* from cartridge.h). */
 uint8_t machine_get_cart_mode(void);
 void    machine_set_cart_mode(uint8_t mode);
+
+/* Onboard ESP32 FujiNet SIO mode (FUJINET_MODE_*). */
+uint8_t     machine_get_fujinet_mode(void);
+void        machine_set_fujinet_mode(uint8_t mode);
+const char *machine_fujinet_mode_str(uint8_t mode);
 
 /* Hardware freezer enable (CONTROL bit 2). */
 int  machine_get_freezer_enable(void);

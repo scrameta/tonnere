@@ -480,6 +480,31 @@ static int menu_act_system(void *menu_data, struct menu_input *in, void *user_da
     return 0;
 }
 
+static void menu_print_fujinet(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    console_printf("FujiNet:%s",
+                   machine_fujinet_mode_str(machine_get_fujinet_mode()));
+}
+
+static int menu_act_fujinet(void *menu_data, struct menu_input *in, void *user_data)
+{
+    int mode = (int)machine_get_fujinet_mode();
+    (void)menu_data;
+    (void)user_data;
+
+    if (in->fire) {
+        mode = (mode + 1) % (FUJINET_MODE_MAX + 1);
+    } else {
+        mode += in->x;
+        if (mode < 0) mode = 0;
+        if (mode > FUJINET_MODE_MAX) mode = FUJINET_MODE_MAX;
+    }
+    machine_set_fujinet_mode((uint8_t)mode);
+    return 0;
+}
+
 static void menu_print_video_mode(void *menu_data, void *user_data)
 {
     struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
@@ -608,6 +633,8 @@ int mainmenu_settings(void)
         { menu_print_drive_turbo, { .val = 0 }, menu_act_drive_turbo,
           MENU_FLAG_MOVE },
         { menu_print_system, { .val = 0 }, menu_act_system,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { menu_print_fujinet, { .val = 0 }, menu_act_fujinet,
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
         { 0, { .txt = 0 }, 0, 0 },
         { menu_print_video_mode, { .val = 0 }, menu_act_video_mode,

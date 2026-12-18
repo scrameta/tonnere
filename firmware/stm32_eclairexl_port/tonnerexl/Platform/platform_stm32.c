@@ -11,6 +11,7 @@
  */
 #include "platform.h"
 #include "app_threads.h"
+#include <string.h>
 
 #if defined(FPGA_BUS_STM32)
 #include "stm32f4xx_hal.h"
@@ -71,6 +72,15 @@ int platform_init(void) {
 
 /* SDIO card socket adapter for the shared SD media lifecycle service. */
 const sd_media_hw_t *platform_sd_media_hw(void) { return sd_media_hw_stm32(); }
+
+extern UART_HandleTypeDef huart6;
+
+void platform_esp_uart_write(const char *str)
+{
+    if (!str || !str[0]) return;
+    size_t len = strlen(str);
+    HAL_UART_Transmit(&huart6, (uint8_t *)str, (uint16_t)len, 50u);
+}
 
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {

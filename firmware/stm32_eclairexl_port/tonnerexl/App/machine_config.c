@@ -26,6 +26,7 @@ static struct {
     uint8_t  scanlines;
     uint8_t  csync;
     uint8_t  cart_mode;
+    uint8_t  fujinet_mode;
     uint8_t  freezer_enable;
     uint16_t debug_addr;
     uint8_t  debug_data;
@@ -92,6 +93,12 @@ static const uint8_t k_drive_turbo_div[] = {
     0x28u, 0x06u, 0x05u, 0x04u, 0x03u, 0x02u, 0x01u, 0x00u
 };
 
+static const char *const k_fujinet_name[] = {
+    "On",
+    "NoDisk",
+    "Off"
+};
+
 static platform_video_standard_t video_to_standard(uint8_t mode)
 {
     /* Match EclaireXL mainmenu.c: HDMI(3), DVI(4), VGA(5) run the scandoubler
@@ -134,6 +141,7 @@ void machine_config_init(void)
     s_cfg.scanlines       = 0u;
     s_cfg.csync           = 0u;
     s_cfg.cart_mode       = 0u;
+    s_cfg.fujinet_mode    = FUJINET_MODE_ON;
     s_cfg.freezer_enable  = 0u;
     s_cfg.debug_addr      = 0u;
     s_cfg.debug_data      = 0u;
@@ -327,6 +335,34 @@ void machine_set_cart_mode(uint8_t mode)
 {
     s_cfg.cart_mode = (uint8_t)(mode & CART_SEL_MASK);
     fpga_set_cart(s_cfg.cart_mode);
+}
+
+uint8_t machine_get_fujinet_mode(void) { return s_cfg.fujinet_mode; }
+
+void machine_set_fujinet_mode(uint8_t mode)
+{
+    if (mode > FUJINET_MODE_MAX) mode = FUJINET_MODE_MAX;
+    s_cfg.fujinet_mode = mode;
+
+    switch (mode) {
+    case FUJINET_MODE_ON:
+        platform_esp_uart_write("@FN SIO ON\r\n@FN DRIVES ON\r\n");
+        break;
+    case FUJINET_MODE_NODISK:
+        platform_esp_uart_write("@FN SIO ON\r\n@FN DRIVES OFF\r\n");
+        break;
+    case FUJINET_MODE_OFF:
+    default:
+        platform_esp_uart_write("@FN SIO OFF\r\n");
+        break;
+    }
+    log_printf("fujinet: mode=%s\r\n", k_fujinet_name[s_cfg.fujinet_mode]);
+}
+
+const char *machine_fujinet_mode_str(uint8_t mode)
+{
+    if (mode > FUJINET_MODE_MAX) mode = FUJINET_MODE_MAX;
+    return k_fujinet_name[mode];
 }
 
 int machine_get_freezer_enable(void) { return s_cfg.freezer_enable != 0u; }

@@ -77,6 +77,10 @@ const struct sd_media_hw *platform_sd_media_hw(void);
 void     platform_delay_us(uint32_t us);
 uint32_t platform_time_us(void);
 
+/* Send a command string to the onboard ESP32 (FujiNet) over USART6 (460800
+ * baud on MegaXE). Safe no-op/capture on host. */
+void     platform_esp_uart_write(const char *str);
+
 #ifdef __cplusplus
 }
 #endif
