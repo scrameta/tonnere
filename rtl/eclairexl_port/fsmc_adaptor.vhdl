@@ -179,6 +179,8 @@ architecture vhdl of fsmc_adaptor is
   signal APERTURE1_EXT_REG,    APERTURE1_EXT_NEXT    : std_logic_vector(7 downto 0);
   signal APERTURE2_EXT_REG,    APERTURE2_EXT_NEXT    : std_logic_vector(7 downto 0);
 
+  signal SIO_READ_READY_REG,   SIO_READ_READY_NEXT   : std_logic;
+
   -- Register decode + read data
   signal REG_ADDR_DECODED    : std_logic_vector(63 downto 0);
   signal REG_DATA            : std_logic_vector(15 downto 0);
@@ -229,6 +231,7 @@ begin
       FREEZE_DATA_CTRL_REG <= (others=>'0');
       APERTURE1_EXT_REG    <= (others=>'0');
       APERTURE2_EXT_REG    <= (others=>'0');
+      SIO_READ_READY_REG   <= '0';
       READ_READY_SLOW_REG  <= '0';
       IRQ_ENABLE_REG       <= (others=>'0');
       IRQ_PENDING_REG      <= (others=>'0');
@@ -265,6 +268,7 @@ begin
       FREEZE_DATA_CTRL_REG <= FREEZE_DATA_CTRL_NEXT;
       APERTURE1_EXT_REG    <= APERTURE1_EXT_NEXT;
       APERTURE2_EXT_REG    <= APERTURE2_EXT_NEXT;
+      SIO_READ_READY_REG   <= SIO_READ_READY_NEXT;
       READ_READY_SLOW_REG  <= READ_READY_SLOW_NEXT;
       IRQ_ENABLE_REG       <= IRQ_ENABLE_NEXT;
       IRQ_PENDING_REG      <= IRQ_PENDING_NEXT;
@@ -549,7 +553,9 @@ begin
   DMA_8BIT_WIDTH_NEXT <= ACTION_8BIT;
   DMA_READ_ENABLE_NEXT <= ACTION_READ_ENABLE;
 
-  MEMORY_READY <= (DMA_MEMORY_READY and DMA_SELECT) or SIO_SELECT or REG_SELECT or NO_SELECT;
+  SIO_READ_READY_NEXT <= SIO_SELECT and ACTION_READ_ENABLE and not SIO_READ_READY_REG;
+
+  MEMORY_READY <= (DMA_MEMORY_READY and DMA_SELECT) or (SIO_SELECT and (ACTION_WRITE_ENABLE or SIO_READ_READY_REG)) or REG_SELECT or NO_SELECT;
 
   process(MEMORY_READY, READ_READY_SLOW_REG, ACTION_READ_ENABLE)
   begin
@@ -561,7 +567,7 @@ begin
 
   process(
     DMA_SELECT, DMA_MEMORY_DATA, DMA_MEMORY_READY,
-    SIO_SELECT, SIO_HANDLER_DATA,
+    SIO_SELECT, SIO_READ_READY_REG, SIO_HANDLER_DATA,
     REG_SELECT, REG_DATA,
     READ_DATA_REG,
     ACTION_FIFO_EMPTY,
@@ -576,7 +582,7 @@ begin
         else
           READ_DATA_NEXT <= DMA_MEMORY_DATA;
         end if;
-      elsif (SIO_SELECT='1') then
+      elsif (SIO_SELECT='1' and SIO_READ_READY_REG='1') then
         READ_DATA_NEXT <= SIO_HANDLER_DATA;
       elsif (REG_SELECT='1') then
         READ_DATA_NEXT <= REG_DATA;
@@ -606,7 +612,7 @@ begin
     -- CPU interface
     ADDR => FPGA_ADDRESS(4 downto 0),
     CPU_DATA_IN => ACTION_FIFO_D(7 downto 0),
-    EN => ACTION_READ_ENABLE and SIO_SELECT,
+    EN => ACTION_READ_ENABLE and SIO_SELECT and not SIO_READ_READY_REG,
     WR_EN => ACTION_WRITE_ENABLE and SIO_SELECT,
     DATA_OUT => SIO_HANDLER_DATA
   );
