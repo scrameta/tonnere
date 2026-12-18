@@ -531,11 +531,16 @@ static void test_irq_dispatch_and_sd_removal(void)
     fake_fpga_raise_irq((uint16_t)((1u << IRQ_SIO_CMD_BIT) |
                                    (1u << IRQ_SIO_RX_BIT) |
                                    (1u << IRQ_POT_RESET_LH_BIT)));
+    fpga_irq_isr_arm(0);
+    fpga_irq_isr_dispatch();
+    CHECK(fpga_irq_pending() != 0u);  /* unarmed ISR must not touch FPGA or events */
+    fpga_irq_isr_arm(1);
     fpga_irq_isr_dispatch();
     CHECK_EQ_U32(fpga_irq_pending(), 0u);
     ULONG got = 0u;
     CHECK(tx_event_flags_get(&g_fpga_events, EVT_SIO_CMD | EVT_SIO_RX,
                              TX_AND_CLEAR, &got, TX_NO_WAIT) == TX_SUCCESS);
+    fpga_irq_isr_arm(0);
     if (cr == TX_SUCCESS) {
         tx_event_flags_delete(&g_fpga_events);
     }

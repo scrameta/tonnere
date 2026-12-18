@@ -783,7 +783,8 @@ void drive_emulator_service(void)
     drive_lock();
 
     uint16_t w = 0u;
-    while (fpga_sio_getw(&w)) {
+    unsigned budget = 512u;
+    while (budget-- > 0u && fpga_sio_getw(&w)) {
         uint8_t byte = (uint8_t)(w & 0xFFu);
         uint8_t cnt  = (uint8_t)((w >> 8) & 0x7Fu);
 

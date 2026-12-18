@@ -141,10 +141,29 @@ UINT app_main(const app_config_t *cfg) {
     simplefile_init_lock();
     simplefile_init_filex();    /* once-per-boot FileX init, guarded (see header) */
 
+    /* Create the application threads and event groups BEFORE arming/enabling
+     * FPGA IRQs so g_fpga_events is guaranteed valid if EXTI fires.
+     * The core bring-up (6502 reset, RAM clear, release) runs in the "boot"
+     * thread — it MUST be in a thread, not here: app_main runs at the end of
+     * tx_application_define, before the scheduler starts, so tx_thread_sleep
+     * does not block in this context. */
+    UINT st = app_threads_create(cfg->thread_pool);
+    if (st != TX_SUCCESS) {
+        log_printf("app_threads_create failed: %u\r\n", st);
+        return st;
+    }
+
+    /* Sanity check SIO register readback (TX FIFO must read EMPTY=1 at boot;
+     * reading 0 means fsmc_adaptor is sampling sio_handler 1 cycle early). */
+    if (!fpga_sio_tx_empty() && fpga_sio_tx_count() == 0u) {
+        log_puts("sio: WARNING TX_FIFO read 0x0000 (check fsmc_adaptor SIO 1-cycle read wait)\r\n");
+    }
+
     /* Clear stale pendings first: if the FPGA kept state across an STM32-only
      * reset, an old pending would hold the (active-low) line asserted and no
      * fresh falling edge could ever come. */
     fpga_irq_clear(0x1Fu);  /* arg = bits to clear: all five sources */
+    fpga_irq_isr_arm(1);
     /* Enable the interrupt sources the threads consume:
      *  - SIO CMD + RX -> wake drive thread via g_fpga_events
      *  - POT_RESET LH + HL -> inline paddle clamp/release in EXTI ISR
@@ -153,11 +172,6 @@ UINT app_main(const app_config_t *cfg) {
                                (1u << IRQ_SIO_RX_BIT) |
                                (1u << IRQ_POT_RESET_LH_BIT) |
                                (1u << IRQ_POT_RESET_HL_BIT)));
-    /* Breadcrumb: en must read 0018; pend!=0 here means the FPGA already
-     * latched POT edges (line pulls LOW now — active-low open-drain, so the
-     * falling edge should fire EXTI immediately). lvl=1 with ent staying 0 =
-     * line never asserted (FPGA output/pin); lvl=0 with ent staying 0 =
-     * asserted but edge missed. */
     log_printf("potirq: en=%04X pend=%04X"
 #if defined(FPGA_BUS_STM32)
                " lvl=%u"
@@ -168,18 +182,6 @@ UINT app_main(const app_config_t *cfg) {
                , (unsigned)HAL_GPIO_ReadPin(FPGA_IRQ_GPIO_Port, FPGA_IRQ_Pin)
 #endif
                );
-
-    /* Create the application threads and return so tx_kernel_enter can finish
-     * and the scheduler goes live. The core bring-up (6502 reset, RAM clear,
-     * release) and the keyboard-matrix walk run in the "boot" thread — they
-     * MUST be in a thread, not here: app_main runs at the end of
-     * tx_application_define, before the scheduler starts, so tx_thread_sleep
-     * does not block in this context. */
-    UINT st = app_threads_create(cfg->thread_pool);
-    if (st != TX_SUCCESS) {
-        log_printf("app_threads_create failed: %u\r\n", st);
-        return st;
-    }
 
     /* ADCs - for paddle and audio. While the paddle bring-up diagnostic owns
      * ADC2 both stream starts are skipped (it runs alone). A failed stream

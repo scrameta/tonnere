@@ -80,6 +80,12 @@ void pot_reset_service_step(void) {
     }
 }
 
+static volatile int s_fpga_irq_armed;
+
+void fpga_irq_isr_arm(int enable) {
+    s_fpga_irq_armed = enable ? 1 : 0;
+}
+
 /* Unified FPGA EXTI ISR dispatcher:
  *  - Handles POT_RESET inline for minimum paddle-discharge latency.
  *  - Clears ALL pending enabled bits (both POT and SIO) inside the ISR before
@@ -88,6 +94,7 @@ void pot_reset_service_step(void) {
  *  - Posts EVT_SIO_CMD / EVT_SIO_RX to g_fpga_events (ThreadX ISR-safe) to
  *    wake the high-priority drive thread. */
 void fpga_irq_isr_dispatch(void) {
+    if (!s_fpga_irq_armed) return;
     int first = 1;
     ULONG sio_events = 0u;
     pot_irq_diag.entries++;

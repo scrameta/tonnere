@@ -208,7 +208,16 @@ uint16_t fpga_irq_enabled(void)         { return rd(REG_IRQ_ENABLE); }
 uint16_t fpga_irq_pending(void)         { return rd(REG_IRQ_PENDING); }
 void     fpga_irq_clear(uint16_t bits)  { wr(REG_IRQ_CLEAR, (uint16_t)(~bits & 0x1F)); } /* W0C keep-mask */
 
-int fpga_sio_rx_empty(void) { return (urd(SIO_RX_FIFO) & SIO_FIFO_EMPTY) != 0; }
+int fpga_sio_rx_empty(void) {
+    uint16_t st = urd(SIO_RX_FIFO);
+    /* Hardware invariant: a valid RX FIFO status always has at least one of
+     * EMPTY (bit 8), FULL (bit 9), or COUNT (bits 7:0) non-zero. Reading
+     * 0x0000 indicates a bus/pipeline fault (e.g. 0-cycle SIO read in
+     * fsmc_adaptor); treat as empty so the high-priority drive thread never
+     * spins forever starving boot/menu threads. */
+    if ((st & (SIO_FIFO_EMPTY | SIO_FIFO_FULL | SIO_FIFO_COUNT_M)) == 0u) return 1;
+    return (st & SIO_FIFO_EMPTY) != 0;
+}
 uint16_t fpga_sio_rx_count(void) { return urd(SIO_RX_FIFO) & SIO_FIFO_COUNT_M; }
 int fpga_sio_tx_empty(void) { return (urd(SIO_TX_FIFO) & SIO_FIFO_EMPTY) != 0; }
 int fpga_sio_tx_full(void)  { return (urd(SIO_TX_FIFO) & SIO_FIFO_FULL) != 0; }
