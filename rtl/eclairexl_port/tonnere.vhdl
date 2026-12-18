@@ -269,7 +269,7 @@ architecture vhdl of tonnere is
   ---------------------------------------------------------------------------
 
   constant GENERIC_INTERNAL_ROM : integer := 1;      -- 16k os+basic (block RAM)
-  constant GENERIC_INTERNAL_RAM : integer := 0;      -- RAM is external SRAM2 now
+  constant GENERIC_INTERNAL_RAM : integer := 2097152;      -- RAM is external SRAM2 now
   constant GENERIC_SID          : integer := 0;
 
   ---------------------------------------------------------------------------
