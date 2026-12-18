@@ -52,12 +52,16 @@
 /* Entry Point */
 ENTRY(Reset_Handler)
 
-/* Specify the memory areas */
+/* Specify the memory areas.
+ * STM32F407ZG has 1024K internal flash (Sectors 0..11):
+ *   Sectors 0..6  (0x08000000, 384K): firmware image
+ *   Sector  7     (0x08060000, 128K): Turbo Freezer ROM (64K + header)
+ *   Sectors 8..11 (0x08080000, 512K): Profiles 1..4 (settings + BASIC + OS ROM) */
 MEMORY
 {
 RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 128K
 CCMRAM (xrw)      : ORIGIN = 0x10000000, LENGTH = 64K
-FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 1024K
+FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 384K
 }
 
 /* Highest address of the user mode stack */

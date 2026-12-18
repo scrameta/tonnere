@@ -27,6 +27,7 @@ static struct {
     uint8_t  csync;
     uint8_t  cart_mode;
     uint8_t  fujinet_mode;
+    uint8_t  key_type;
     uint8_t  freezer_enable;
     uint16_t debug_addr;
     uint8_t  debug_data;
@@ -99,6 +100,11 @@ static const char *const k_fujinet_name[] = {
     "Off"
 };
 
+static const char *const k_key_type_name[] = {
+    "ISO",
+    "ANSI"
+};
+
 static platform_video_standard_t video_to_standard(uint8_t mode)
 {
     /* Match EclaireXL mainmenu.c: HDMI(3), DVI(4), VGA(5) run the scandoubler
@@ -142,6 +148,7 @@ void machine_config_init(void)
     s_cfg.csync           = 0u;
     s_cfg.cart_mode       = 0u;
     s_cfg.fujinet_mode    = FUJINET_MODE_ON;
+    s_cfg.key_type        = KEY_TYPE_ISO;
     s_cfg.freezer_enable  = 0u;
     s_cfg.debug_addr      = 0u;
     s_cfg.debug_data      = 0u;
@@ -363,6 +370,20 @@ const char *machine_fujinet_mode_str(uint8_t mode)
 {
     if (mode > FUJINET_MODE_MAX) mode = FUJINET_MODE_MAX;
     return k_fujinet_name[mode];
+}
+
+uint8_t machine_get_key_type(void) { return s_cfg.key_type; }
+
+void machine_set_key_type(uint8_t type)
+{
+    if (type > KEY_TYPE_MAX) type = KEY_TYPE_MAX;
+    s_cfg.key_type = type;
+}
+
+const char *machine_key_type_str(uint8_t type)
+{
+    if (type > KEY_TYPE_MAX) type = KEY_TYPE_MAX;
+    return k_key_type_name[type];
 }
 
 int machine_get_freezer_enable(void) { return s_cfg.freezer_enable != 0u; }

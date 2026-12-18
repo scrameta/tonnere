@@ -13,6 +13,7 @@
 #include "fpga_bus.h"
 #include "logger.h"
 #include "machine_config.h"
+#include "profiles.h"
 #include "sd_media.h"
 #include "menu_input.h"
 #include "platform.h"
@@ -41,16 +42,18 @@ static TX_THREAD t_drive, t_usbin, t_sdlife, t_menu, t_boot;
 #define INPUT_QUEUE_MSGS 32
 
 /*
- * The port owns its thread-stack memory rather than borrowing the caller's
- * byte pool, so it can't be starved by a too-small CubeMX TX_APP_MEM_POOL_SIZE
- * (which defaults to 1 KB). Sized for the four stacks + queue + ThreadX
- * per-block overhead, with headroom.
+ * On host builds (or integrators passing TX_NULL), the port owns a fallback
+ * byte pool so a tiny default TX_APP_MEM_POOL_SIZE can't starve us. On STM32
+ * app_azure_rtos.c always passes &tx_app_byte_pool (16 KB), so skip this
+ * fallback buffer to save ~16.5 KB of SRAM.
  */
+#if !defined(FPGA_BUS_STM32)
 #define PORT_POOL_SIZE ( STACK_DRIVE + STACK_USBIN + STACK_SDLIFE + STACK_MENU \
                        + STACK_BOOT \
                        + (INPUT_QUEUE_MSGS * sizeof(ULONG)) + 2048 /* overhead */ )
 static UCHAR        s_port_pool_mem[PORT_POOL_SIZE];
 static TX_BYTE_POOL s_port_pool;
+#endif
 
 /* ---- thread shells ---- */
 void drive_thread_entry(ULONG arg) {
@@ -142,6 +145,10 @@ void tonnere_boot_core(void) {
     }
 #endif
 
+    /* Load Profile 1 settings + OS/BASIC/Freezer ROMs from STM32 internal
+     * flash (after SDRAM clear, before releasing 6502 reset). */
+    (void)profile_load_flash(1, 1);
+
     tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND/2); // Wait a little for USB to connect, so we can hold option? Better way?!
 
     /* Pulse 6502 reset — these sleeps now really wait (thread context). */
@@ -201,9 +208,14 @@ UINT app_threads_create(TX_BYTE_POOL *pool) {
      * can't starve us. If the caller explicitly passes a pool, honour it (lets
      * an integrator override), otherwise create ours. */
     if (pool == TX_NULL) {
+#if !defined(FPGA_BUS_STM32)
         st = tx_byte_pool_create(&s_port_pool, "tonnerexl", s_port_pool_mem, PORT_POOL_SIZE);
         if (st) { log_printf("port pool create failed: %u\r\n", st); return st; }
         pool = &s_port_pool;
+#else
+        log_puts("app_threads_create: NULL thread_pool\r\n");
+        return TX_POOL_ERROR;
+#endif
     }
 
     st = tx_event_flags_create(&g_fpga_events, "fpga_evt"); if (st) return st;
@@ -224,6 +236,7 @@ UINT app_threads_create(TX_BYTE_POOL *pool) {
     if (st) { log_printf("queue_create failed: %u\r\n", st); return st; }
 
     machine_config_init();
+    profiles_init();
     drive_emulator_init();
     menu_input_init();
 

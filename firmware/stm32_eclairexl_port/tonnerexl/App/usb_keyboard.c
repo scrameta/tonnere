@@ -4,6 +4,7 @@
  */
 #include "usb_keyboard.h"
 #include "app_threads.h"   /* menu_hotkey */
+#include "machine_config.h"
 #include "menu_input.h"
 
 #define HID_F10 0x43u
@@ -15,6 +16,7 @@
 
 #define NOKEY 0xFF
 #define HID_BREAK 0x48   /* Pause/Break -> Atari Break (spatial binding) */
+#define HID_GRAVE 0x35   /* ` / ~ -> Atari Break (matches ps2_to_atari800.vhdl) */
 
 /* HID usage (Usage Page 0x07) -> Atari KBCODE (== matrix bit). NOKEY = unmapped.
  * Alphanumerics are the standard KBCODE values (B/M verified against the walk).
@@ -82,6 +84,7 @@ static const uint8_t hid_to_kbcode[256] = {
     [0x3C]=0x13, /* F3 */
     [0x3D]=0x14, /* F4 */
     [0x3E]=0x11, /* F5 = Help */
+    [0x4A]=0x11, /* Home = Help (matches ps2_to_atari800.vhdl) */
     /* Numeric keypad (Atari has none) -> same Atari KBCODE as the main-key
      * equivalent, so the keypad types the same digits/symbols. */
     [0x54]=0x26, /* KP / */
@@ -104,13 +107,24 @@ static const uint8_t hid_to_kbcode[256] = {
 
 uint8_t usb_keyboard_hid_to_kbcode(uint8_t hid_usage)
 {
-    uint8_t code = hid_to_kbcode[hid_usage];
     /* table gaps default to 0x00, which is a valid KBCODE (L). Guard: only
      * usages we explicitly mapped are non-gap. Treat usage 0 and modifiers as
      * unmapped. */
     if (hid_usage == 0) return NOKEY;
     if (hid_usage >= 0xE0 && hid_usage <= 0xE7) return NOKEY;  /* modifiers */
-    if (hid_usage == HID_BREAK) return NOKEY;                  /* special   */
+    if (hid_usage == HID_BREAK || hid_usage == HID_GRAVE) return NOKEY;
+
+    /* ISO vs ANSI punctuation / arrow-sticker layout (matching EclaireXL
+     * ps2_to_atari800.vhdl KEY_TYPE: 0=ISO, 1=ANSI):
+     *   ISO:  0x33(';')->0x02(';'), 0x34('\'')->0x06('+'/Left), 0x31/0x32->0x07('*'/Right)
+     *   ANSI: 0x33(';')->0x06('+'/Left), 0x34('\'')->0x07('*'/Right), 0x31/0x32->0x02(';') */
+    if (machine_get_key_type() == KEY_TYPE_ISO) {
+        if (hid_usage == 0x33u) return 0x02u;
+        if (hid_usage == 0x34u) return 0x06u;
+        if (hid_usage == 0x31u || hid_usage == 0x32u) return 0x07u;
+    }
+
+    uint8_t code = hid_to_kbcode[hid_usage];
     /* A real gap reads 0x00 but so does 'L' (usage 0x0F). Disambiguate: 0x0F is
      * the only usage that legitimately maps to 0x00. */
     if (code == 0x00 && hid_usage != 0x0F) return NOKEY;
@@ -184,6 +198,7 @@ void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
             code=0x27; /* inverse video */
             break;
         case HID_BREAK:
+        case HID_GRAVE:
             s_break = pressed; fpga_kbd_special(s_shift, s_ctrl, s_break); return;
         case 63:
             if (pressed)
@@ -238,7 +253,7 @@ void usb_keyboard_report(uint8_t mod, const uint8_t keys[6])
         uint8_t usage = keys[i];
         log_printf("USB: key[%d]=%d\r\n",i,keys[i]);
         if (usage == 0) continue;
-        if (usage == HID_BREAK) { brk = 1; continue; }
+        if (usage == HID_BREAK || usage == HID_GRAVE) { brk = 1; continue; }
         uint8_t code = usb_keyboard_hid_to_kbcode(usage);
         if (code == NOKEY || code >= 64) continue;
         matrix |= ((uint64_t)1u << code);

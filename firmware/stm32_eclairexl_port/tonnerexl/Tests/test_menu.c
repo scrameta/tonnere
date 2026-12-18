@@ -29,6 +29,7 @@
 #include "menu_input.h"
 #include "menu_status.h"
 #include "platform.h"
+#include "profiles.h"
 #include "usb_keyboard.h"
 #include "sd_media.h"
 #include "sd_media_hw_host.h"
@@ -43,6 +44,7 @@
 platform_video_standard_t host_platform_last_standard(void);
 platform_video_refresh_t  host_platform_last_refresh(void);
 const char               *host_platform_last_esp_cmd(void);
+void                      host_platform_flash_reset(void);
 
 #define ARENA_BYTES (8u * 1024u)
 #define SCRIPT_MAX  32u
@@ -580,13 +582,17 @@ static void test_mainmenu_settings_and_debug(void)
     console_init();
 
     /* Settings menu:
-     * row 0 (CPU): Right -> 2x, Right -> 4x, Fire -> VB only
-     * row 1 (Drive Turbo): Down, Right -> Fast(6), Right -> Fast(5)
-     * row 2 (System): Down, Right -> 128K, Right -> 320K(Compy)
-     * row 3 (FujiNet): Down, Right -> NoDisk
+     * row 0 (Profile): Down -> CPU
+     * row 1 (CPU): Right -> 2x, Right -> 4x, Fire -> VB only
+     * row 2 (Drive Turbo): Down, Right -> Fast(6), Right -> Fast(5)
+     * row 3 (System): Down, Right -> 128K, Right -> 320K(Compy)
+     * row 4 (ROM): Down -> Keyboard
+     * row 5 (Keyboard): Fire -> ANSI
+     * row 6 (FujiNet): Down, Right -> NoDisk
      * hotkeys: 'n' (NTSC) + 'v' (VGA) -> immediate apply
      * Esc -> exit with RESUME */
     static const struct menu_input settings_evs[] = {
+        {  0, 1, 0, 0, 0   }, /* -> CPU */
         {  1, 0, 0, 0, 0   }, /* CPU 2x */
         {  1, 0, 0, 0, 0   }, /* CPU 4x */
         {  0, 0, 1, 0, 0   }, /* VB only on */
@@ -596,6 +602,9 @@ static void test_mainmenu_settings_and_debug(void)
         {  0, 1, 0, 0, 0   }, /* -> System */
         {  1, 0, 0, 0, 0   }, /* 128K */
         {  1, 0, 0, 0, 0   }, /* 320K(Compy) */
+        {  0, 1, 0, 0, 0   }, /* -> ROM */
+        {  0, 1, 0, 0, 0   }, /* -> Keyboard */
+        {  0, 0, 1, 0, 0   }, /* Fire -> ANSI */
         {  0, 1, 0, 0, 0   }, /* -> FujiNet */
         {  1, 0, 0, 0, 0   }, /* NoDisk */
         {  0, 0, 0, 0, 'n' }, /* hotkey NTSC (lowercase) */
@@ -612,6 +621,7 @@ static void test_mainmenu_settings_and_debug(void)
     CHECK_EQ_U32(machine_get_drive_turbo(), 2u);
     CHECK_EQ_U32(machine_get_ram_select(), 2u);
     CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 2u);
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
     CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_NODISK);
     CHECK(strcmp(host_platform_last_esp_cmd(), "@FN SIO ON\r\n@FN DRIVES OFF\r\n") == 0);
     CHECK_EQ_U32(machine_get_video_mode(), VIDEO_MODE_VGA);
@@ -702,6 +712,172 @@ static void test_mainmenu_devices_and_cart(void)
     free(f);
 }
 
+static void write_rom_file(const char *path, uint32_t bytes, uint8_t seed)
+{
+    struct SimpleFile *f = new_file();
+    uint8_t page[512];
+    int wr = 0;
+
+    CHECK(file_create(path, f) == SimpleFile_OK);
+    uint32_t off = 0u;
+    while (off < bytes) {
+        uint32_t n = bytes - off;
+        if (n > sizeof(page)) n = sizeof(page);
+        for (uint32_t i = 0u; i < n; i++) page[i] = (uint8_t)(seed + ((off + i) & 0xFFu));
+        CHECK(file_write(f, page, (int)n, &wr) == SimpleFile_OK && (uint32_t)wr == n);
+        off += n;
+    }
+    file_close(f);
+    free(f);
+}
+
+static uint8_t sdram_byte(uint32_t phys_word, uint32_t off)
+{
+    uint32_t ap_off = fpga_aperture_seek(ROM_APERTURE, phys_word);
+    uint8_t b = 0u;
+    CHECK(fpga_aperture_read8(ROM_APERTURE, ap_off + off, &b) == FPGA_OK);
+    return b;
+}
+
+static void test_profiles_and_roms(void)
+{
+    struct SimpleFile *f = new_file();
+
+    CHECK(fpga_bus_init() == FPGA_OK);
+    host_platform_flash_reset();
+    machine_config_init();
+    profiles_init();
+    mount_fresh();
+    CHECK(sd_media_is_mounted());
+
+    /* Blank flash returns -1 cleanly and leaves defaults intact */
+    CHECK(profile_load_flash(1, 0) != 0);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 1u);
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ISO);
+
+    /* Create test ROM files: 16K XL OS, 10K 800 OS, 8K BASIC, 64K Freezer */
+    write_rom_file("/XL_OS.ROM",   ROM_OS_BYTES,      0xA0u);
+    write_rom_file("/OS800.ROM",   ROM_OS800_BYTES,   0x50u);
+    write_rom_file("/BASIC1.ROM",  ROM_BASIC_BYTES,   0x30u);
+    write_rom_file("/BASIC2.ROM",  ROM_BASIC_BYTES,   0x70u);
+    write_rom_file("/FREEZER.ROM", ROM_FREEZER_BYTES, 0xC0u);
+
+    /* Profile 1: 16K XL OS + BASIC1 + Freezer + custom settings */
+    CHECK(file_open_name("/XL_OS.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_OS);
+    file_close(f);
+    CHECK(file_open_name("/BASIC1.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_BASIC);
+    file_close(f);
+    CHECK(file_open_name("/FREEZER.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_FREEZER);
+    file_close(f);
+    CHECK(machine_get_freezer_enable());
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0xA0u);
+    CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x30u);
+    CHECK_EQ_U32(sdram_byte(ROM_FREEZER_PHYS_WORD, 0u), 0xC0u);
+
+    machine_set_cpu_turbo(8u, 1);
+    machine_set_drive_turbo(3u);
+    machine_set_system(0, 6u);
+    machine_set_key_type(KEY_TYPE_ISO);
+    machine_set_fujinet_mode(FUJINET_MODE_NODISK);
+    CHECK(machine_apply_video(VIDEO_MODE_VGA, 0, 1, 0) == 0);
+    CHECK(profile_save_flash(1) == 0);
+
+    /* Profile 2: 10K 800 OS (verify 0xFF pad + 0x1800 payload) + BASIC2 + ANSI */
+    CHECK(file_open_name("/OS800.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_OS);
+    file_close(f);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x0000u), 0xFFu);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x1800u), 0x50u);
+    CHECK(file_open_name("/BASIC2.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_BASIC);
+    file_close(f);
+
+    machine_set_cpu_turbo(1u, 0);
+    machine_set_drive_turbo(0u);
+    machine_set_system(1, 4u);
+    machine_set_key_type(KEY_TYPE_ANSI);
+    machine_set_fujinet_mode(FUJINET_MODE_OFF);
+    CHECK(machine_apply_video(VIDEO_MODE_HDMI, 1, 0, 0) == 0);
+    CHECK(profile_save_flash(2) == 0);
+
+    /* Simulate cold reboot (wipe in-memory config & SDRAM ROM areas) */
+    machine_config_init();
+    profiles_init();
+    uint32_t ap_os = fpga_aperture_seek(ROM_APERTURE, ROM_OS_PHYS_WORD);
+    CHECK(fpga_aperture_fill8(ROM_APERTURE, ap_os, 0x00u, ROM_OS_BYTES) == FPGA_OK);
+    uint32_t ap_frz = fpga_aperture_seek(ROM_APERTURE, ROM_FREEZER_PHYS_WORD);
+    CHECK(fpga_aperture_fill8(ROM_APERTURE, ap_frz, 0x00u, 256u) == FPGA_OK);
+
+    /* Reload Profile 1 -> restores settings + XL OS + BASIC1 + shared Freezer */
+    CHECK(profile_load_flash(1, 1) == 0);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 8u);
+    CHECK_EQ_U32((unsigned)machine_get_cpu_vblank_only(), 1u);
+    CHECK_EQ_U32(machine_get_drive_turbo(), 3u);
+    CHECK_EQ_U32(machine_get_ram_select(), 6u);
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ISO);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_NODISK);
+    CHECK_EQ_U32(machine_get_video_mode(), VIDEO_MODE_VGA);
+    CHECK_EQ_U32((unsigned)machine_get_tv_pal(), 0u);
+    CHECK(machine_get_freezer_enable());
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0xA0u);
+    CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x30u);
+    CHECK_EQ_U32(sdram_byte(ROM_FREEZER_PHYS_WORD, 0u), 0xC0u);
+    CHECK(strcmp(profile_rom_name(), "XL_OS.ROM") == 0);
+
+    /* Switch to Profile 2 -> restores 400/800 + ANSI + 10K OS + BASIC2 */
+    CHECK(profile_load_flash(2, 1) == 0);
+    CHECK_EQ_U32((unsigned)machine_get_atari800_mode(), 1u);
+    CHECK_EQ_U32(machine_get_ram_select(), 4u);
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_OFF);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x0000u), 0xFFu);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x1800u), 0x50u);
+    CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x70u);
+
+    /* Re-save Profile 1 with only settings changed (no ROM reload) -> keeps XL_OS */
+    profiles_init();
+    machine_set_cpu_turbo(16u, 0);
+    CHECK(profile_save_flash(1) == 0);
+    profiles_init();
+    CHECK(profile_load_flash(1, 0) == 0);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 16u);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0xA0u);
+    CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x30u);
+
+    /* Corrupt a byte in Profile 2 flash -> CRC rejects without clobbering state */
+    uint8_t zero = 0x00u;
+    CHECK(platform_flash_write(FLASH_SLOT_PROFILE_2, 20u, &zero, 1u) == 0);
+    CHECK(profile_load_flash(2, 0) != 0);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 16u);
+
+    /* Save /TONNERE.CFG to SD, reset settings, then reload SD override */
+    machine_set_cpu_turbo(4u, 1);
+    machine_set_key_type(KEY_TYPE_ANSI);
+    machine_set_fujinet_mode(FUJINET_MODE_ON);
+    CHECK(profile_save_sd() == 0);
+
+    machine_config_init();
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 1u);
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ISO);
+    unsigned ov = profile_load_sd(1);
+    CHECK((ov & PROF_SD_SETTINGS) != 0u);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 4u);
+    CHECK_EQ_U32((unsigned)machine_get_cpu_vblank_only(), 1u);
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
+
+    /* SD ROM auto-override (/atarixl.rom) */
+    write_rom_file("/atarixl.rom", ROM_OS_BYTES, 0x99u);
+    ov = profile_load_sd(0);
+    CHECK((ov & PROF_SD_ROMS) != 0u);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0x99u);
+
+    unmount();
+    free(f);
+}
+
 void run_menu_tests(void)
 {
     CHECK(fpga_bus_init() == FPGA_OK);
@@ -713,6 +889,7 @@ void run_menu_tests(void)
                            18, 18, TX_NO_TIME_SLICE, TX_AUTO_START) == TX_SUCCESS);
     menu_input_init();
     machine_config_init();
+    profiles_init();
     drive_emulator_init();
     sd_media_attach(sd_media_hw_host(), s_arena, ARENA_BYTES, &s_events);
     menu_status_enable(0);
@@ -727,6 +904,7 @@ void run_menu_tests(void)
     test_cartridge_loader();
     test_mainmenu_settings_and_debug();
     test_mainmenu_devices_and_cart();
+    test_profiles_and_roms();
 
     tx_semaphore_get(&s_done, TX_WAIT_FOREVER);
     sd_media_detach();

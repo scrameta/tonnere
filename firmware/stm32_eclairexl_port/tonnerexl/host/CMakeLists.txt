@@ -75,6 +75,7 @@ add_library(tonnerexl_port STATIC
   ${PORT_ROOT}/App/menu.c
   ${PORT_ROOT}/App/menu_input.c
   ${PORT_ROOT}/App/machine_config.c
+  ${PORT_ROOT}/App/profiles.c
   ${PORT_ROOT}/App/cartridge.c
   ${PORT_ROOT}/App/atx.c
   ${PORT_ROOT}/App/atari_drive_emulator.c

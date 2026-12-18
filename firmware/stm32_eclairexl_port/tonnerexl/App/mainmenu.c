@@ -11,6 +11,7 @@
 #include "logger.h"
 #include "machine_config.h"
 #include "menu.h"
+#include "profiles.h"
 #include "sd_media.h"
 #include "simplefile.h"
 
@@ -480,6 +481,81 @@ static int menu_act_system(void *menu_data, struct menu_input *in, void *user_da
     return 0;
 }
 
+static void menu_print_profile(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    console_printf("Profile:%d", profile_active());
+}
+
+static void settings_load_profile(struct settings_menu_data *d, int p)
+{
+    profile_set_active(p);
+    if (profile_load_flash(p, 1) == 0) {
+        settings_sync_video(d);
+    }
+}
+
+static int menu_act_profile(void *menu_data, struct menu_input *in, void *user_data)
+{
+    struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
+    int p = profile_active() + in->x;
+    (void)user_data;
+
+    if (p < PROFILE_MIN) p = PROFILE_MIN;
+    if (p > PROFILE_MAX) p = PROFILE_MAX;
+    profile_set_active(p);
+
+    if (in->fire) {
+        settings_load_profile(d, p);
+    }
+    return 0;
+}
+
+static void menu_print_rom(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    console_printf("ROM:%s", profile_rom_name());
+}
+
+static int menu_act_rom(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+
+    if (!sd_media_is_mounted()) return 0;
+    struct SimpleFile *f = menu_file_handle();
+    if (!f) return 0;
+
+    file_init(f);
+    file_selector_set_type("ROM");
+    file_selector_filter = filter_specified;
+    file_selector(f);
+    if (file_name(f)[0] != '\0') {
+        (void)profile_load_rom_file(f);
+        file_close(f);
+    }
+    return 0;
+}
+
+static void menu_print_keyboard(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    console_printf("Keyboard:%s", machine_key_type_str(machine_get_key_type()));
+}
+
+static int menu_act_keyboard(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    machine_set_key_type(machine_get_key_type() ? KEY_TYPE_ISO : KEY_TYPE_ANSI);
+    return 0;
+}
+
 static void menu_print_fujinet(void *menu_data, void *user_data)
 {
     (void)menu_data;
@@ -581,6 +657,29 @@ static int menu_act_apply_video(void *menu_data, struct menu_input *in, void *us
     return 0;
 }
 
+static int menu_act_save_flash(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+
+    console_clear();
+    console_goto(0, 0);
+    console_printf("Flashing Profile %d...\r\nDO NOT POWER OFF", profile_active());
+    console_flush();
+    (void)profile_save_flash(profile_active());
+    return 0;
+}
+
+static int menu_act_save_sd(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    (void)profile_save_sd();
+    return 0;
+}
+
 static int menu_act_warm_reboot(void *menu_data, struct menu_input *in, void *user_data)
 {
     int *res = (int *)menu_data;
@@ -594,17 +693,19 @@ static void menu_print_status(void *menu_data, void *user_data)
 {
     (void)menu_data;
     (void)user_data;
-    console_printf("TonnereXL v%04X %s",
+    console_printf("TonnereXL v%04X %s P%d",
                    (unsigned)fpga_iface_version(),
-                   sd_media_is_mounted() ? "SD" : "No SD");
+                   sd_media_is_mounted() ? "SD" : "No SD",
+                   profile_active());
 }
 
 static void menu_settings_hotkeys(void *menu_data, unsigned char key)
 {
     struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
     int apply = 1;
+    unsigned char k = to_upper_ascii(key);
 
-    switch (to_upper_ascii(key)) {
+    switch (k) {
     case 'P': d->tv_pal     = 1;                     break;
     case 'N': d->tv_pal     = 0;                     break;
     case 'R': d->video_mode = VIDEO_MODE_RGB;        break;
@@ -616,6 +717,13 @@ static void menu_settings_hotkeys(void *menu_data, unsigned char key)
     case 'C': d->video_mode = VIDEO_MODE_COMPOSITE;  break;
     case 'Z': d->csync      = !d->csync;             break;
     case 'X': d->scanlines  = !d->scanlines;         break;
+    case '1':
+    case '2':
+    case '3':
+    case '4':
+        settings_load_profile(d, (int)(k - '0'));
+        apply = 0;
+        break;
     default:  apply = 0;                             break;
     }
 
@@ -628,11 +736,17 @@ static void menu_settings_hotkeys(void *menu_data, unsigned char key)
 int mainmenu_settings(void)
 {
     struct menu_entry entries[] = {
+        { menu_print_profile, { .val = 0 }, menu_act_profile,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
         { menu_print_cpu, { .val = 0 }, menu_act_cpu,
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
         { menu_print_drive_turbo, { .val = 0 }, menu_act_drive_turbo,
           MENU_FLAG_MOVE },
         { menu_print_system, { .val = 0 }, menu_act_system,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { menu_print_rom, { .val = 0 }, menu_act_rom,
+          MENU_FLAG_FIRE | MENU_FLAG_SD },
+        { menu_print_keyboard, { .val = 0 }, menu_act_keyboard,
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
         { menu_print_fujinet, { .val = 0 }, menu_act_fujinet,
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
@@ -647,12 +761,13 @@ int mainmenu_settings(void)
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
         { 0, { .txt = "Apply video" }, menu_act_apply_video, MENU_FLAG_FIRE },
         { 0, { .txt = 0 }, 0, 0 },
+        { 0, { .txt = "Save Flash" }, menu_act_save_flash, MENU_FLAG_FIRE },
+        { 0, { .txt = "Save SD" }, menu_act_save_sd, MENU_FLAG_FIRE | MENU_FLAG_SD },
         { 0, { .txt = "Warm Reboot" }, menu_act_warm_reboot,
           MENU_FLAG_FIRE | MENU_FLAG_MAYEXIT },
         { 0, { .txt = "Cold Reboot" }, menu_act_cold_reboot,
           MENU_FLAG_FIRE | MENU_FLAG_MAYEXIT },
         { 0, { .txt = "Exit" }, 0, MENU_FLAG_EXIT },
-        { 0, { .txt = 0 }, 0, 0 },
         { menu_print_status, { .val = 0 }, 0, MENU_FLAG_FINAL }
     };
     struct settings_menu_data data;

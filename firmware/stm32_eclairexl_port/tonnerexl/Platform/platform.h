@@ -15,6 +15,7 @@
 #ifndef TONNEREXL_PLATFORM_H
 #define TONNEREXL_PLATFORM_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -80,6 +81,25 @@ uint32_t platform_time_us(void);
 /* Send a command string to the onboard ESP32 (FujiNet) over USART6 (460800
  * baud on MegaXE). Safe no-op/capture on host. */
 void     platform_esp_uart_write(const char *str);
+
+/* Persistent internal flash slots for Turbo Freezer ROM and Profiles 1..4.
+ * On STM32F407ZG each slot maps to one dedicated 128 KB flash sector
+ * (Sectors 7..11, 0x08060000..0x080FFFFF); on host it is backed by an
+ * in-memory NOR-flash model (initialised to 0xFF). All functions return 0 on
+ * success, non-zero on error. */
+enum platform_flash_slot {
+    FLASH_SLOT_FREEZER   = 0,  /* Sector  7: 0x08060000 (shared 64 KB Freezer ROM) */
+    FLASH_SLOT_PROFILE_1 = 1,  /* Sector  8: 0x08080000 (Profile 1 settings + ROMs) */
+    FLASH_SLOT_PROFILE_2 = 2,  /* Sector  9: 0x080A0000 (Profile 2 settings + ROMs) */
+    FLASH_SLOT_PROFILE_3 = 3,  /* Sector 10: 0x080C0000 (Profile 3 settings + ROMs) */
+    FLASH_SLOT_PROFILE_4 = 4,  /* Sector 11: 0x080E0000 (Profile 4 settings + ROMs) */
+    FLASH_SLOT_COUNT     = 5
+};
+
+size_t platform_flash_slot_size(void);
+int    platform_flash_read(int slot, uint32_t off, void *dst, size_t len);
+int    platform_flash_erase(int slot);
+int    platform_flash_write(int slot, uint32_t off, const void *src, size_t len);
 
 #ifdef __cplusplus
 }

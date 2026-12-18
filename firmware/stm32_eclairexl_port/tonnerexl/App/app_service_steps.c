@@ -11,6 +11,7 @@
 #include "mainmenu.h"
 #include "machine_config.h"
 #include "menu_input.h"
+#include "profiles.h"
 
 #include "sd_media.h"
 #include "fpga_bus.h"
@@ -262,7 +263,15 @@ int menu_freezer_toggle(void) {
 
 void menu_service_step(void) {
     static int s_sd_was_mounted;
+    static int s_sd_override_done;
     int sd_now = sd_media_is_mounted();
+    if (!s_sd_was_mounted && sd_now && !s_sd_override_done) {
+        s_sd_override_done = 1;
+        unsigned ov = profile_load_sd(1);
+        if ((ov & PROF_SD_ROMS) != 0u) {
+            machine_reboot(MACHINE_REBOOT_COLD_NOCART);
+        }
+    }
     if (s_sd_was_mounted && !sd_now) {
         mainmenu_clear_drives();
     }

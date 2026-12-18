@@ -7,6 +7,7 @@
 #include "fpga_bus.h"
 #include "sd_media_hw_host.h"
 #include <stdio.h>
+#include <string.h>
 
 #if !defined(FPGA_BUS_STM32)   /* host build */
 
@@ -62,5 +63,52 @@ void platform_esp_uart_write(const char *str) {
     snprintf(s_last_esp_cmd, sizeof(s_last_esp_cmd), "%s", str);
 }
 const char *host_platform_last_esp_cmd(void) { return s_last_esp_cmd; }
+
+/* Simulated NOR flash slots (68 KB per slot, enough for 256 B header + 64 KB
+ * Freezer ROM or 24 KB Profile ROMs). Enforces NOR semantics (erase -> 0xFF,
+ * write only clears 1->0 bits) so bugs forgetting erase fail in host tests! */
+#define HOST_FLASH_SLOT_BYTES (68u * 1024u)
+static uint8_t s_host_flash[FLASH_SLOT_COUNT][HOST_FLASH_SLOT_BYTES];
+static int     s_host_flash_inited;
+
+static void host_flash_ensure_init(void) {
+    if (!s_host_flash_inited) {
+        memset(s_host_flash, 0xFF, sizeof(s_host_flash));
+        s_host_flash_inited = 1;
+    }
+}
+
+void host_platform_flash_reset(void) {
+    memset(s_host_flash, 0xFF, sizeof(s_host_flash));
+    s_host_flash_inited = 1;
+}
+
+size_t platform_flash_slot_size(void) { return HOST_FLASH_SLOT_BYTES; }
+
+int platform_flash_read(int slot, uint32_t off, void *dst, size_t len) {
+    host_flash_ensure_init();
+    if (slot < 0 || slot >= FLASH_SLOT_COUNT || !dst) return -1;
+    if (off > HOST_FLASH_SLOT_BYTES || len > HOST_FLASH_SLOT_BYTES - off) return -1;
+    memcpy(dst, &s_host_flash[slot][off], len);
+    return 0;
+}
+
+int platform_flash_erase(int slot) {
+    host_flash_ensure_init();
+    if (slot < 0 || slot >= FLASH_SLOT_COUNT) return -1;
+    memset(s_host_flash[slot], 0xFF, HOST_FLASH_SLOT_BYTES);
+    return 0;
+}
+
+int platform_flash_write(int slot, uint32_t off, const void *src, size_t len) {
+    host_flash_ensure_init();
+    if (slot < 0 || slot >= FLASH_SLOT_COUNT || !src) return -1;
+    if (off > HOST_FLASH_SLOT_BYTES || len > HOST_FLASH_SLOT_BYTES - off) return -1;
+    const uint8_t *p = (const uint8_t *)src;
+    for (size_t i = 0; i < len; i++) {
+        s_host_flash[slot][off + i] &= p[i];
+    }
+    return 0;
+}
 
 #endif

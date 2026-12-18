@@ -2,6 +2,7 @@
  * Runs on host against the fake FPGA backend: proves USB key events land in
  * the right matrix bits without any board/USBX. */
 #include "test_harness.h"
+#include "machine_config.h"
 #include "usb_keyboard.h"
 #include "fpga_bus.h"
 #include "fpga_bus_map.h"
@@ -86,9 +87,39 @@ static void test_kbd_report_mode(void) {
     CHECK(!matrix_bit_set(0x25));
 }
 
+static void test_kbd_iso_ansi_and_specials(void) {
+    fpga_bus_init();
+    machine_config_init();
+    usb_keyboard_reset();
+
+    /* Default is ISO: ';'(0x33)->0x02, '\''(0x34)->0x06 (+/Left), '\'/'#'(0x31/0x32)->0x07 (star/Right) */
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ISO);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x33), 0x02);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x34), 0x06);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x31), 0x07);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x32), 0x07);
+
+    /* ANSI: ';'(0x33)->0x06 (+/Left), '\''(0x34)->0x07 (star/Right), '\'/'#'(0x31/0x32)->0x02 */
+    machine_set_key_type(KEY_TYPE_ANSI);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x33), 0x06);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x34), 0x07);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x31), 0x02);
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x32), 0x02);
+
+    /* Home -> Help (0x11), Grave (0x35) -> Break */
+    CHECK_EQ_U32(usb_keyboard_hid_to_kbcode(0x4A), 0x11);
+    usb_keyboard_key_event(0x35, 1);
+    CHECK(fake_fpga_get_reg(REG_KBD_SPECIAL) & (1u << KBD_SPECIAL_BREAK_BIT));
+    usb_keyboard_key_event(0x35, 0);
+    CHECK(!(fake_fpga_get_reg(REG_KBD_SPECIAL) & (1u << KBD_SPECIAL_BREAK_BIT)));
+
+    machine_set_key_type(KEY_TYPE_ISO);
+}
+
 void run_usb_keyboard_tests(void) {
     RUN(test_kbd_b_and_m);
     RUN(test_kbd_l_gap_disambiguation);
     RUN(test_kbd_modifiers_and_break);
     RUN(test_kbd_report_mode);
+    RUN(test_kbd_iso_ansi_and_specials);
 }

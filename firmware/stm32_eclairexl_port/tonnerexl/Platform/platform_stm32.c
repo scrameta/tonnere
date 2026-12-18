@@ -16,6 +16,8 @@
 #if defined(FPGA_BUS_STM32)
 #include "stm32f4xx_hal.h"
 #include "main.h"   /* FPGA_IRQ_Pin */
+#include "adc_dma.h"
+#include "paddle_bringup.h"
 #include "sd_media_hw_stm32.h"
 
 static uint32_t s_dwt_last;
@@ -80,6 +82,118 @@ void platform_esp_uart_write(const char *str)
     if (!str || !str[0]) return;
     size_t len = strlen(str);
     HAL_UART_Transmit(&huart6, (uint8_t *)str, (uint16_t)len, 50u);
+}
+
+/* STM32F407ZG internal flash Sectors 7..11 (each 128 KB):
+ *   slot 0 -> Sector  7 (0x08060000) : Turbo Freezer ROM
+ *   slot 1 -> Sector  8 (0x08080000) : Profile 1
+ *   slot 2 -> Sector  9 (0x080A0000) : Profile 2
+ *   slot 3 -> Sector 10 (0x080C0000) : Profile 3
+ *   slot 4 -> Sector 11 (0x080E0000) : Profile 4 */
+#define STM32_FLASH_SLOT_BYTES (128u * 1024u)
+#define STM32_FLASH_SLOT_BASE  0x08060000u
+
+static uint32_t flash_slot_addr(int slot)
+{
+    return STM32_FLASH_SLOT_BASE + ((uint32_t)slot * STM32_FLASH_SLOT_BYTES);
+}
+
+size_t platform_flash_slot_size(void)
+{
+    return STM32_FLASH_SLOT_BYTES;
+}
+
+int platform_flash_read(int slot, uint32_t off, void *dst, size_t len)
+{
+    if (slot < 0 || slot >= FLASH_SLOT_COUNT || !dst) return -1;
+    if (off > STM32_FLASH_SLOT_BYTES || len > STM32_FLASH_SLOT_BYTES - off) return -1;
+    memcpy(dst, (const void *)(uintptr_t)(flash_slot_addr(slot) + off), len);
+    return 0;
+}
+
+int platform_flash_erase(int slot)
+{
+    if (slot < 0 || slot >= FLASH_SLOT_COUNT) return -1;
+
+    int restart_adc = !paddle_bringup_owns_adc2();
+    if (restart_adc) {
+        adc_dma_paddle_stop();
+        adc_dma_audio_stop();
+    }
+
+    FLASH_EraseInitTypeDef er;
+    memset(&er, 0, sizeof(er));
+    er.TypeErase    = FLASH_TYPEERASE_SECTORS;
+    er.VoltageRange = FLASH_VOLTAGE_RANGE_3; /* 2.7V..3.6V -> 32-bit parallelism */
+    er.Sector       = (uint32_t)(FLASH_SECTOR_7 + (uint32_t)slot);
+    er.NbSectors    = 1u;
+
+    uint32_t sector_err = 0u;
+    HAL_StatusTypeDef st = HAL_FLASH_Unlock();
+    if (st == HAL_OK) {
+        __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP | FLASH_FLAG_OPERR | FLASH_FLAG_WRPERR |
+                               FLASH_FLAG_PGAERR | FLASH_FLAG_PGPERR | FLASH_FLAG_PGSERR);
+        st = HAL_FLASHEx_Erase(&er, &sector_err);
+        HAL_FLASH_Lock();
+    }
+
+    if (restart_adc) {
+        adc_dma_paddle_pins_release();
+        (void)adc_dma_paddle_start();
+        (void)adc_dma_audio_start();
+    }
+    return (st == HAL_OK && sector_err == 0xFFFFFFFFu) ? 0 : -1;
+}
+
+int platform_flash_write(int slot, uint32_t off, const void *src, size_t len)
+{
+    if (slot < 0 || slot >= FLASH_SLOT_COUNT || !src) return -1;
+    if (off > STM32_FLASH_SLOT_BYTES || len > STM32_FLASH_SLOT_BYTES - off) return -1;
+    if (len == 0u) return 0;
+
+    int restart_adc = !paddle_bringup_owns_adc2();
+    if (restart_adc) {
+        adc_dma_paddle_stop();
+        adc_dma_audio_stop();
+    }
+
+    const uint8_t *p = (const uint8_t *)src;
+    uint32_t addr = flash_slot_addr(slot) + off;
+    size_t i = 0u;
+
+    HAL_StatusTypeDef st = HAL_FLASH_Unlock();
+    if (st == HAL_OK) {
+        __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_EOP | FLASH_FLAG_OPERR | FLASH_FLAG_WRPERR |
+                               FLASH_FLAG_PGAERR | FLASH_FLAG_PGPERR | FLASH_FLAG_PGSERR);
+        /* Leading bytes until 4-byte aligned */
+        while (i < len && ((addr + i) & 3u) != 0u) {
+            st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_BYTE, addr + i, p[i]);
+            if (st != HAL_OK) break;
+            i++;
+        }
+        /* Main 32-bit word programming */
+        while (st == HAL_OK && i + 4u <= len) {
+            uint32_t w;
+            memcpy(&w, p + i, 4u);
+            st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, addr + i, w);
+            if (st != HAL_OK) break;
+            i += 4u;
+        }
+        /* Trailing bytes */
+        while (st == HAL_OK && i < len) {
+            st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_BYTE, addr + i, p[i]);
+            if (st != HAL_OK) break;
+            i++;
+        }
+        HAL_FLASH_Lock();
+    }
+
+    if (restart_adc) {
+        adc_dma_paddle_pins_release();
+        (void)adc_dma_paddle_start();
+        (void)adc_dma_audio_start();
+    }
+    return (st == HAL_OK) ? 0 : -1;
 }
 
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)

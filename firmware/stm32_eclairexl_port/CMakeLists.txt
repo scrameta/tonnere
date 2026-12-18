@@ -119,6 +119,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     tonnerexl/App/menu.c
     tonnerexl/App/menu_input.c
     tonnerexl/App/machine_config.c
+    tonnerexl/App/profiles.c
     tonnerexl/App/cartridge.c
     tonnerexl/App/atx.c
     tonnerexl/App/atari_drive_emulator.c

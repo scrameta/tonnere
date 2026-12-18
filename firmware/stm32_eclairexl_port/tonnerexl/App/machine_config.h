@@ -91,10 +91,22 @@ const char *machine_tv_standard_str(int tv_pal);
 uint8_t machine_get_cart_mode(void);
 void    machine_set_cart_mode(uint8_t mode);
 
+/* Keyboard layout type — exact match to ps2_to_atari800.vhdl KEY_TYPE. */
+enum machine_key_type {
+    KEY_TYPE_ISO  = 0,  /* European ISO: ';'->';', '\''->'+'(Left), '#'/'\\'->'*'(Right) */
+    KEY_TYPE_ANSI = 1,  /* US ANSI:      ';'->'+'(Left), '\''->'*'(Right), '\\'->';'     */
+    KEY_TYPE_MAX  = 1
+};
+
 /* Onboard ESP32 FujiNet SIO mode (FUJINET_MODE_*). */
 uint8_t     machine_get_fujinet_mode(void);
 void        machine_set_fujinet_mode(uint8_t mode);
 const char *machine_fujinet_mode_str(uint8_t mode);
+
+/* Keyboard type (KEY_TYPE_ISO / KEY_TYPE_ANSI). */
+uint8_t     machine_get_key_type(void);
+void        machine_set_key_type(uint8_t type);
+const char *machine_key_type_str(uint8_t type);
 
 /* Hardware freezer enable (CONTROL bit 2). */
 int  machine_get_freezer_enable(void);
