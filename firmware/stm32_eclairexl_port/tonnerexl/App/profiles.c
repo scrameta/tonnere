@@ -113,8 +113,10 @@ static void copy_name(char dst[ROM_NAME_MAX], const char *src)
         dst[0] = '\0';
         return;
     }
-    strncpy(dst, src, ROM_NAME_MAX - 1u);
-    dst[ROM_NAME_MAX - 1u] = '\0';
+    size_t n = strlen(src);
+    if (n >= ROM_NAME_MAX) n = ROM_NAME_MAX - 1u;
+    memcpy(dst, src, n);
+    dst[n] = '\0';
 }
 
 static int ci_eq(const char *a, const char *b)

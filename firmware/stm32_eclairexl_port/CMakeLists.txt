@@ -113,6 +113,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     tonnerexl/App/app_threads.c
     tonnerexl/App/app_service_steps.c
     tonnerexl/App/usb_keyboard.c
+    tonnerexl/App/usb_joystick.c
+    tonnerexl/Platform/ux_host_hid_joystick.c
+    tonnerexl/Platform/ux_host_xbox360.c
     tonnerexl/App/sd_media.c
     tonnerexl/App/console_text.c
     tonnerexl/App/menu_status.c

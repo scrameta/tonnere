@@ -12,6 +12,7 @@
 #include "machine_config.h"
 #include "menu_input.h"
 #include "profiles.h"
+#include "usb_joystick.h"
 
 #include "sd_media.h"
 #include "fpga_bus.h"
@@ -62,8 +63,8 @@ volatile struct {
     uint16_t raw_pending;    /* pending & enabled at entry, unmasked */
 } pot_irq_diag;
 
-/* 1 = printer thread logs pot_irq_diag once a second while it changes. */
-volatile uint32_t pot_irq_log = 1u;
+/* 1 = printer thread logs pot_irq_diag once a second (set via GDB if debugging). */
+volatile uint32_t pot_irq_log = 0u;
 
 void pot_reset_service_step(void) {
     int first = 1;
@@ -117,8 +118,11 @@ void fpga_irq_isr_dispatch(void) {
     }
 }
 
-/* USB input: pull a decoded key event off the queue and set it in the matrix
- * shadow, then flush. Real HID->KBCODE mapping ports here in Phase 2. */
+/* USB input & joystick service step (10 ms cadence):
+ *  - Drain legacy g_input_queue keyboard messages if any.
+ *  - Flush USB joystick/gamepad/Xbox 360 state to FPGA JOY01/JOY23, dispatch
+ *    Xbox 360 console/menu hotkeys, and poll physical+USB joysticks for menu
+ *    navigation (runs even while menu_thread is blocked in menu_input_wait). */
 void usbin_service_step(void) {
     ULONG msg;
     if (tx_queue_receive(&g_input_queue, &msg, TX_NO_WAIT) == TX_SUCCESS) {
@@ -128,6 +132,7 @@ void usbin_service_step(void) {
         fpga_kbd_set(kbcode, pressed);
         fpga_kbd_flush();
     }
+    usb_joystick_service();
 }
 
 /* SD lifecycle: entirely STM32-side (SDIO), not an FPGA service. It lives in
@@ -150,6 +155,13 @@ int menu_is_active(void)
 {
     return s_menu_active != 0;
 }
+
+#if defined(FPGA_BUS_FAKE)
+void menu_set_active_for_test(int active)
+{
+    s_menu_active = active ? 1 : 0;
+}
+#endif
 
 void menu_hotkey(int which, int pressed)
 {
@@ -294,7 +306,7 @@ void menu_service_step(void) {
      * before. pot_irq_log=0 to silence. */
     static uint32_t tick;
     static int armed;
-    if (!armed) { armed = 1; log_printf("potirq: printer armed\r\n"); }
+    if (!armed && pot_irq_log) { armed = 1; log_printf("potirq: printer armed\r\n"); }
     if (++tick >= 50u) {            /* menu thread ticks every 20 ms */
         tick = 0;
         if (pot_irq_log) {

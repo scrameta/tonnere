@@ -82,9 +82,8 @@ void  hid_keyboard_thread_entry(ULONG arg)
 
     while (1) {
         /* Wait for a keyboard to attach. */
-	log_printf("KB thread:Waiting for semaphore\r\n");
         tx_semaphore_get(&hid_keyboard_semaphore, TX_WAIT_FOREVER);
-	log_printf("KB thread:Got semaphore\r\n");
+        log_printf("USB: keyboard attached\r\n");
 
         usb_keyboard_reset();   /* clear any stale held keys on attach */
 
@@ -113,8 +112,8 @@ void  hid_keyboard_thread_entry(ULONG arg)
                 tx_thread_sleep(1);
             }
         }
-	usb_keyboard_reset();   /* keyboard gone — release everything */
-	log_printf("KB thread:Keyboard removed\r\n");
+        usb_keyboard_reset();   /* keyboard gone — release everything */
+        log_printf("USB: keyboard removed\r\n");
         /* Keyboard removed — loop back and wait for the next one. */
     }
 }

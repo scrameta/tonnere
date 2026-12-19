@@ -147,7 +147,9 @@ void usb_keyboard_reset(void)
 
 void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
 {
-    log_printf("USB: hid_usage=%d pressed=%d\r\n",hid_usage, pressed);
+#ifdef USB_KEYBOARD_DEBUG_LOG
+    log_printf("USB: hid_usage=%d pressed=%d\r\n", hid_usage, pressed);
+#endif
 
     /* F10 (cold boot), F11 (devices menu), F12 (settings menu) are machine
      * hotkeys, not Atari matrix keys — consume them here and hand off to the
@@ -256,7 +258,9 @@ void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
 //USB: hid_usage=66 pressed=1 F9=RESET
 //CONSOL_IN <= '1'&CONSOL_OPTION&CONSOL_SELECT&CONSOL_START;
 
-    log_printf("USB: code:%d shift:%d ctrl:%d break:%d\r\n",code,s_shift,s_ctrl,s_break);
+#ifdef USB_KEYBOARD_DEBUG_LOG
+    log_printf("USB: code:%d shift:%d ctrl:%d break:%d\r\n", code, s_shift, s_ctrl, s_break);
+#endif
     if (code == NOKEY) return;
 
     fpga_kbd_set(code, pressed);   /* update matrix shadow */

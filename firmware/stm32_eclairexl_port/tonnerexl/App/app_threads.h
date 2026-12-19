@@ -77,6 +77,9 @@ int menu_freezer_toggle(void);
 void menu_hotkey(int which, int pressed);
 /* Non-zero while an interactive menu or file selector owns the screen/input. */
 int  menu_is_active(void);
+#if defined(FPGA_BUS_FAKE)
+void menu_set_active_for_test(int active);
+#endif
 
 /* One-time creation of threads + sync objects from a byte pool. */
 UINT app_threads_create(TX_BYTE_POOL *pool);

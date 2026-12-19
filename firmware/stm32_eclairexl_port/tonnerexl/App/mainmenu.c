@@ -14,6 +14,7 @@
 #include "profiles.h"
 #include "sd_media.h"
 #include "simplefile.h"
+#include "usb_joystick.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -332,6 +333,31 @@ static int menu_act_cart(void *menu_data, struct menu_input *in, void *user_data
     return 0;
 }
 
+static void menu_print_rotate_usb(void *menu_data, void *user_data)
+{
+    unsigned n = usb_joystick_count();
+    (void)menu_data;
+    (void)user_data;
+    if (n == 0u) {
+        console_puts("Rotate USB joysticks (0)");
+    } else if (n == 1u) {
+        console_printf("Rotate USB joysticks (P%u)", usb_joystick_primary_port() + 1u);
+    } else {
+        console_printf("Rotate USB joysticks (%u:P%u)", n, usb_joystick_primary_port() + 1u);
+    }
+}
+
+static int menu_act_rotate_usb(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    usb_joystick_rotate();
+    log_printf("menu: USB joysticks rotated (count=%u primary=P%u)\r\n",
+               usb_joystick_count(), usb_joystick_primary_port() + 1u);
+    return 0;
+}
+
 static int menu_act_open_debug(void *menu_data, struct menu_input *in, void *user_data)
 {
     (void)menu_data;
@@ -361,6 +387,8 @@ static void menu_devices_hotkeys(void *menu_data, unsigned char key)
         if (pick_cart_image()) {
             d->exit_result = MAINMENU_RES_COLD_REBOOT;
         }
+    } else if (k == 'R') {
+        usb_joystick_rotate();
     } else if (k == 'D') {
         (void)mainmenu_debug();
     }
@@ -380,6 +408,7 @@ int mainmenu_devices(void)
         { menu_print_cart, { .val = 0 }, menu_act_cart,
           MENU_FLAG_MOVE | MENU_FLAG_SD | MENU_FLAG_MAYEXIT },
         { 0, { .txt = 0 }, 0, 0 },
+        { menu_print_rotate_usb, { .val = 0 }, menu_act_rotate_usb, MENU_FLAG_FIRE },
         { 0, { .txt = "Debug" }, menu_act_open_debug, MENU_FLAG_FIRE },
         { 0, { .txt = "Cold Reboot" }, menu_act_cold_reboot,
           MENU_FLAG_FIRE | MENU_FLAG_MAYEXIT },

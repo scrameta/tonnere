@@ -28,10 +28,13 @@
 #include "ux_host_class_hid.h"
 #include "ux_host_class_hid_keyboard.h"
 #include "ux_host_class_hid_mouse.h"
+#include "ux_host_hid_joystick.h"
+#include "ux_host_xbox360.h"
 //#include "ux_dcd_stm32.h"            /* not needed for host, ignore if missing */
 #include "ux_hcd_stm32.h"
 #include "stm32f4xx_hal.h"
 #include "logger.h"
+#include <string.h>
 extern HCD_HandleTypeDef hhcd_USB_OTG_FS;   /* declared in usbh_conf or main */
 
 /* USER CODE END Includes */
@@ -116,13 +119,23 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
         return UX_ERROR;
     }
 
-    /* Register HID keyboard and mouse clients. */
+    /* Register wired Xbox 360 / XInput class (0xFF / 0x5D / 0x01). */
+    if (ux_host_stack_class_register(ux_host_class_xbox360_name,
+                                     ux_host_xbox360_entry) != UX_SUCCESS) {
+        return UX_ERROR;
+    }
+
+    /* Register HID keyboard, mouse, and joystick/gamepad clients. */
     if (ux_host_class_hid_client_register(_ux_system_host_class_hid_client_keyboard_name,
                                           ux_host_class_hid_keyboard_entry) != UX_SUCCESS) {
         return UX_ERROR;
     }
     if (ux_host_class_hid_client_register(_ux_system_host_class_hid_client_mouse_name,
                                           ux_host_class_hid_mouse_entry) != UX_SUCCESS) {
+        return UX_ERROR;
+    }
+    if (ux_host_class_hid_client_register(ux_host_class_hid_client_joystick_name,
+                                          ux_host_hid_joystick_entry) != UX_SUCCESS) {
         return UX_ERROR;
     }
 
@@ -164,37 +177,28 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
 static UINT usb_host_change_cb(ULONG event, UX_HOST_CLASS *host_class, VOID *instance)
 {
     (void)host_class;
-    (void)instance;
 
-    // Log
     if (event == UX_DEVICE_INSERTION) {
-        log_printf("USB: insertion\r\n");
+        log_printf("USB: device attached (pool free=%lu)\r\n",
+                   _ux_system->ux_system_regular_memory_pool_free);
     } else if (event == UX_DEVICE_REMOVAL) {
-        log_printf("USB: removal\r\n");
-    } else {
-        log_printf("USB: event %lu\r\n", event);
+        log_printf("USB: device removed (pool free=%lu)\r\n",
+                   _ux_system->ux_system_regular_memory_pool_free);
     }
 
-    log_printf("free=%lu \r\n",
-           _ux_system->ux_system_regular_memory_pool_free);
-
-    // Actual handling
-    if (event == UX_HID_CLIENT_INSERTION) {
+    if (event == UX_HID_CLIENT_INSERTION && instance != UX_NULL) {
         UX_HOST_CLASS_HID_CLIENT *client = (UX_HOST_CLASS_HID_CLIENT *)instance;
-      //  if (strcmp((char*)client->ux_host_class_hid_client_name,
-      //             _ux_system_host_class_hid_client_keyboard_name) == 0) {
-        {
+        if (strcmp((const char *)client->ux_host_class_hid_client_name,
+                   (const char *)_ux_system_host_class_hid_client_keyboard_name) == 0) {
             current_keyboard = (UX_HOST_CLASS_HID_KEYBOARD *)
                                client->ux_host_class_hid_client_local_instance;
             keyboard_attached = UX_TRUE;
             tx_semaphore_put(&hid_keyboard_semaphore);
         }
-    }
-    else if (event == UX_HID_CLIENT_REMOVAL) {
+    } else if (event == UX_HID_CLIENT_REMOVAL && instance != UX_NULL) {
         UX_HOST_CLASS_HID_CLIENT *client = (UX_HOST_CLASS_HID_CLIENT *)instance;
-       // if (strcmp((char*)client->ux_host_class_hid_client_name,
-       //            _ux_system_host_class_hid_client_keyboard_name) == 0) {
-	{
+        if (strcmp((const char *)client->ux_host_class_hid_client_name,
+                   (const char *)_ux_system_host_class_hid_client_keyboard_name) == 0) {
             keyboard_attached = UX_FALSE;
             current_keyboard = UX_NULL;
         }

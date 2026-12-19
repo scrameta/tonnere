@@ -21,6 +21,7 @@ void run_fpga_bus_tests(void);
 void run_simplefile_tests(void);
 void run_platform_video_tests(void);
 void run_usb_keyboard_tests(void);
+void run_joystick_tests(void);
 void run_sd_media_tests(void);
 void run_console_text_tests(void);
 void run_freeze_tests(void);
@@ -43,6 +44,9 @@ static void test_thread_entry(ULONG arg) {
     printf("\n--- platform video modes ---\n");
     run_platform_video_tests();
     run_usb_keyboard_tests();
+
+    printf("\n--- USB joysticks, gamepads, Xbox 360 & menu navigation ---\n");
+    run_joystick_tests();
 
     printf("\n--- sd_media lifecycle (fake card, real FileX) ---\n");
     run_sd_media_tests();

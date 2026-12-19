@@ -69,6 +69,7 @@ add_library(tonnerexl_port STATIC
   ${PORT_ROOT}/App/app_threads.c
   ${PORT_ROOT}/App/app_service_steps.c
   ${PORT_ROOT}/App/usb_keyboard.c
+  ${PORT_ROOT}/App/usb_joystick.c
   ${PORT_ROOT}/App/sd_media.c
   ${PORT_ROOT}/App/console_text.c
   ${PORT_ROOT}/App/menu_status.c
@@ -96,6 +97,7 @@ add_executable(host_tests
   ${PORT_ROOT}/Tests/test_fpga_bus.c
   ${PORT_ROOT}/Tests/test_simplefile.c
   ${PORT_ROOT}/Tests/test_usb_keyboard.c
+  ${PORT_ROOT}/Tests/test_joystick.c
   ${PORT_ROOT}/Tests/test_sd_media.c
   ${PORT_ROOT}/Tests/test_console_text.c
   ${PORT_ROOT}/Tests/test_freeze.c

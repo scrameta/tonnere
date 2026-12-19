@@ -16,6 +16,7 @@
 #include "profiles.h"
 #include "sd_media.h"
 #include "menu_input.h"
+#include "usb_joystick.h"
 #include "platform.h"
 #if defined(FPGA_BUS_STM32)
 #include "rtc_bringup.h"   /* rtc_bringup() — board-only RTC init */
@@ -162,7 +163,7 @@ void tonnere_boot_core(void) {
     fpga_core_set_pause(0);         /* release — Atari runs */
 
     fpga_kbd_special(0, 0, 0);
-    log_puts("core released; walking keyboard matrix\r\n");
+    log_puts("core released\r\n");
 }
 
 /* ---- boot / keyboard-walk thread ---- *
@@ -241,6 +242,7 @@ UINT app_threads_create(TX_BYTE_POOL *pool) {
     profiles_init();
     drive_emulator_init();
     menu_input_init();
+    usb_joystick_init();
 
     st = tx_byte_allocate(pool, &sp, STACK_DRIVE, TX_NO_WAIT);
     if (st) { log_printf("alloc drive stack (%u B) failed: %u\r\n", STACK_DRIVE, st); return st; }
