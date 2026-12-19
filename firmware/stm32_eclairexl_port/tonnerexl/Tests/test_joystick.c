@@ -210,7 +210,7 @@ static void test_generic_and_hat_reports(void)
     CHECK_EQ_U32(usb_joystick_count(), 0);
 }
 
-static void test_2600daptor_12bit(void)
+static void test_packed_12bit_axes(void)
 {
     fpga_bus_init();
     menu_set_active_for_test(0);
@@ -218,7 +218,7 @@ static void test_2600daptor_12bit(void)
 
     struct usb_joy_layout lay;
     CHECK(usb_joy_parse_hid_descriptor(k_desc_2600daptor, sizeof(k_desc_2600daptor), &lay) == 1);
-    int slot = usb_joystick_attach(USB_VID_MICROCHIP, USB_PID_2600DAPTOR2, &lay);
+    int slot = usb_joystick_attach(0x1234, 0x0012, &lay);
     CHECK(slot == 0);
 
     /* Pack X=0 (Left), Y=4095 (Down), Button 1=1 (Fire) into 4 bytes:
@@ -287,9 +287,37 @@ static void test_xbox360_controller(void)
     /* Start pressed -> bit 0 cleared in REG_CONSOLE_INJECT (active low: 0x6). */
     CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x6u);
 
-    /* Detach while Start held must release CONSOLE_INJECT back to 0x7 and JOY01 to 0x1F. */
+    /* LB + RT -> Warm Reset (F9 -> CTRL_RESET_BIT in REG_CONTROL) + Option (RT -> F8). */
+    memset(pkt, 0, sizeof(pkt));
+    pkt[0] = 0x00; pkt[1] = 0x14;
+    pkt[3] = 0x01; /* LB */
+    pkt[5] = 0xFF; /* RT */
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) != 0u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x3u); /* Option bit 2 active low */
+
+    /* Release LB+RT -> reset released and console back to 0x7. */
+    memset(pkt, 0, sizeof(pkt));
+    pkt[0] = 0x00; pkt[1] = 0x14;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) == 0u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
+
+    /* L3 + R3 (both stick clicks) -> Esc key (KBCODE 0x1C in KBD1). */
+    pkt[2] = 0x40 | 0x80;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK((fake_fpga_get_reg(REG_KBD1) & (1u << (0x1Cu - 16u))) != 0u);
+
+    /* Detach while L3+R3 + Start held must release all injected keys cleanly. */
+    pkt[2] = 0x10 | 0x40 | 0x80;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
     usb_joystick_detach(slot);
     CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_KBD1), 0u);
     CHECK_EQ_U32(reg_joy_a(REG_JOY01), USB_JOY_IDLE_FIELD);
 }
 
@@ -423,7 +451,7 @@ void run_joystick_tests(void)
 {
     test_hid_descriptor_parser();
     test_generic_and_hat_reports();
-    test_2600daptor_12bit();
+    test_packed_12bit_axes();
     test_xbox360_controller();
     test_joystick_rotation();
     test_menu_navigation_phys_and_usb();

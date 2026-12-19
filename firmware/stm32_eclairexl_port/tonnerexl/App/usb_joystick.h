@@ -1,7 +1,6 @@
 /*
- * usb_joystick.h — portable USB joystick / gamepad / 2600-daptor / Xbox 360
- * decoding, Atari port mapping + rotation, and physical/USB joystick menu
- * input polling.
+ * usb_joystick.h — portable USB joystick / gamepad / Xbox 360 decoding,
+ * Atari port mapping + rotation, and physical/USB joystick menu polling.
  *
  * Zero USBX dependency: unit-tested directly on Linux against the fake FPGA
  * bus, and fed by the STM32 USBX HID joystick client and Xbox 360 host class
@@ -29,13 +28,7 @@ extern "C" {
 #define USB_JOY_BIT_FIRE     4u
 #define USB_JOY_IDLE_FIELD   0x1Fu
 
-/* Known USB VID/PIDs for special handling. */
-#define USB_VID_MICROCHIP    0x04D8u
-#define USB_PID_2600DAPTOR   0xF947u
-#define USB_PID_2600DAPTOR2  0xFA1Eu
-#define USB_PID_2600DAPTORD9 0xFA4Cu
-#define USB_PID_5200DAPTOR   0xF6ECu
-
+/* Known USB VID/PIDs. */
 #define USB_VID_MICROSOFT    0x045Eu
 #define USB_PID_XBOX360      0x028Eu
 
@@ -58,7 +51,6 @@ struct usb_joy_btn {
 struct usb_joy_layout {
     uint8_t report_id;       /* 0 = no report ID byte; non-zero = match buf[0] */
     uint8_t is_xbox360;      /* 1 = wired Xbox 360 20-byte XInput packet       */
-    uint8_t is_daptor;       /* 1 = 2600-daptor / 5200-daptor                  */
     struct usb_joy_axis x_axis;
     struct usb_joy_axis y_axis;
     struct usb_joy_axis hat;

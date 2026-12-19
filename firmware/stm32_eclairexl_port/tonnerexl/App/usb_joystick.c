@@ -1,6 +1,6 @@
 /*
- * usb_joystick.c — portable USB joystick / gamepad / 2600-daptor / Xbox 360
- * decoder, Atari port mapper, and physical/USB menu navigation poller.
+ * usb_joystick.c — portable USB joystick / gamepad / Xbox 360 decoder,
+ * Atari port mapper, and physical/USB menu navigation poller.
  */
 #include "usb_joystick.h"
 
@@ -37,16 +37,27 @@
 #define SLOT_FIRE    (1u << 4)
 #define SLOT_ESCAPE  (1u << 5)
 
-/* Xbox 360 virtual hotkey edge bits (dispatched via usb_keyboard_key_event). */
-#define XBOX_HK_START   (1u << 0)  /* -> F6 (0x3F) Atari START  */
-#define XBOX_HK_BACK    (1u << 1)  /* -> F7 (0x40) Atari SELECT */
-#define XBOX_HK_X       (1u << 2)  /* -> F8 (0x41) Atari OPTION */
-#define XBOX_HK_F11     (1u << 3)  /* B (outside menu) -> F11   */
-#define XBOX_HK_F12     (1u << 4)  /* Y / Guide -> F12          */
+/* Xbox 360 virtual hotkey edge bits (dispatched via usb_keyboard_key_event),
+ * matching EclaireXL handle_MCC():
+ *   Start -> F6 (START), Back -> F7 (SELECT), X / LT / RT -> F8 (OPTION),
+ *   LB+RT / RB+R3 -> F9 (Warm Reset), LT+RT / LT+R3 -> F10 (Cold Boot),
+ *   B (outside menu) -> F11 (Devices), Y / Guide -> F12 (Settings),
+ *   L3+R3 -> Esc. */
+#define XBOX_HK_START   (1u << 0)  /* -> F6  (0x3F) Atari START   */
+#define XBOX_HK_BACK    (1u << 1)  /* -> F7  (0x40) Atari SELECT  */
+#define XBOX_HK_OPTION  (1u << 2)  /* -> F8  (0x41) Atari OPTION  */
+#define XBOX_HK_F9      (1u << 3)  /* -> F9  (0x42) Warm reset    */
+#define XBOX_HK_F10     (1u << 4)  /* -> F10 (0x43) Cold boot     */
+#define XBOX_HK_F11     (1u << 5)  /* -> F11 (0x44) Devices menu  */
+#define XBOX_HK_F12     (1u << 6)  /* -> F12 (0x45) Settings menu */
+#define XBOX_HK_ESC     (1u << 7)  /* -> Esc (0x29) Escape        */
 
+#define HID_KEY_ESC     0x29u
 #define HID_KEY_F6      0x3Fu
 #define HID_KEY_F7      0x40u
 #define HID_KEY_F8      0x41u
+#define HID_KEY_F9      0x42u
+#define HID_KEY_F10     0x43u
 #define HID_KEY_F11     0x44u
 #define HID_KEY_F12     0x45u
 
@@ -67,15 +78,6 @@ static struct joy_slot s_slots[USB_JOY_MAX_SLOTS];
 static uint8_t         s_port_state[USB_JOY_MAX_SLOTS]; /* active-LOW 5-bit */
 static volatile unsigned s_rotation;
 static volatile uint8_t  s_dirty;
-
-static int is_daptor_vid_pid(uint16_t vid, uint16_t pid)
-{
-    if (vid != USB_VID_MICROCHIP) return 0;
-    return (pid == USB_PID_2600DAPTOR ||
-            pid == USB_PID_2600DAPTOR2 ||
-            pid == USB_PID_2600DAPTORD9 ||
-            pid == USB_PID_5200DAPTOR);
-}
 
 static unsigned count_active_slots(void)
 {
@@ -491,11 +493,14 @@ static void release_xbox_hotkeys(struct joy_slot *sl)
 {
     uint8_t held = sl->xbox_hk_prev;
     sl->xbox_hk_prev = 0;
-    if (held & XBOX_HK_START) usb_keyboard_key_event(HID_KEY_F6, 0);
-    if (held & XBOX_HK_BACK)  usb_keyboard_key_event(HID_KEY_F7, 0);
-    if (held & XBOX_HK_X)     usb_keyboard_key_event(HID_KEY_F8, 0);
-    if (held & XBOX_HK_F11)   usb_keyboard_key_event(HID_KEY_F11, 0);
-    if (held & XBOX_HK_F12)   usb_keyboard_key_event(HID_KEY_F12, 0);
+    if (held & XBOX_HK_START)  usb_keyboard_key_event(HID_KEY_F6,  0);
+    if (held & XBOX_HK_BACK)   usb_keyboard_key_event(HID_KEY_F7,  0);
+    if (held & XBOX_HK_OPTION) usb_keyboard_key_event(HID_KEY_F8,  0);
+    if (held & XBOX_HK_F9)     usb_keyboard_key_event(HID_KEY_F9,  0);
+    if (held & XBOX_HK_F10)    usb_keyboard_key_event(HID_KEY_F10, 0);
+    if (held & XBOX_HK_F11)    usb_keyboard_key_event(HID_KEY_F11, 0);
+    if (held & XBOX_HK_F12)    usb_keyboard_key_event(HID_KEY_F12, 0);
+    if (held & XBOX_HK_ESC)    usb_keyboard_key_event(HID_KEY_ESC, 0);
 }
 
 int usb_joystick_attach(uint16_t vid, uint16_t pid,
@@ -509,13 +514,9 @@ int usb_joystick_attach(uint16_t vid, uint16_t pid,
             s_slots[i].vid    = vid;
             s_slots[i].pid    = pid;
             s_slots[i].layout = *layout;
-            if (is_daptor_vid_pid(vid, pid)) {
-                s_slots[i].layout.is_daptor = 1;
-            }
-            log_printf("USB joy #%u attached (vid=%04X pid=%04X%s%s rid=%u btns=%u)\r\n",
+            log_printf("USB joy #%u attached (vid=%04X pid=%04X%s rid=%u btns=%u)\r\n",
                        i, (unsigned)vid, (unsigned)pid,
                        s_slots[i].layout.is_xbox360 ? " xbox360" : "",
-                       s_slots[i].layout.is_daptor  ? " daptor"  : "",
                        (unsigned)s_slots[i].layout.report_id,
                        (unsigned)s_slots[i].layout.button_count);
             flush_fpga_ports();
@@ -616,8 +617,14 @@ void usb_joystick_xbox360_report(int slot, const uint8_t *buf, size_t len)
 
     uint8_t d0 = buf[2];
     uint8_t d1 = buf[3];
-    int8_t  lx = (int8_t)buf[7];  /* high byte of int16 LE: left < 0, right > 0 */
-    int8_t  ly = (int8_t)buf[9];  /* high byte of int16 LE: up > 0, down < 0    */
+    int     lt = (buf[4] & 0x80u) != 0u; /* analog left trigger  (L2) */
+    int     rt = (buf[5] & 0x80u) != 0u; /* analog right trigger (R2) */
+    int     lb = (d1 & 0x01u) != 0u;     /* left bumper          (L1) */
+    int     rb = (d1 & 0x02u) != 0u;     /* right bumper         (R1) */
+    int     l3 = (d0 & 0x40u) != 0u;     /* left stick click          */
+    int     r3 = (d0 & 0x80u) != 0u;     /* right stick click         */
+    int8_t  lx = (int8_t)buf[7];         /* high byte of int16 LE: left < 0, right > 0 */
+    int8_t  ly = (int8_t)buf[9];         /* high byte of int16 LE: up > 0, down < 0    */
 
     uint8_t st = 0;
     if ((d0 & 0x01u) || ly >  64) st |= SLOT_UP;
@@ -626,20 +633,25 @@ void usb_joystick_xbox360_report(int slot, const uint8_t *buf, size_t len)
     if ((d0 & 0x08u) || lx >  64) st |= SLOT_RIGHT;
 
     /* Fire: A (0x10), LB (0x01), RB (0x02) — matching EclaireXL handle_MCC. */
-    if (d1 & (0x10u | 0x01u | 0x02u)) st |= SLOT_FIRE;
+    if ((d1 & 0x10u) || lb || rb) st |= SLOT_FIRE;
 
     /* B (0x20): Escape/Back while a menu is open; F11 Devices outside menu. */
     int in_menu = menu_is_active();
     if (in_menu && (d1 & 0x20u)) st |= SLOT_ESCAPE;
 
-    /* Edge-triggered console & menu hotkeys (Start->F6, Back->F7, X->F8,
-     * B->F11 outside menu, Y/Guide->F12), dispatched in usb_joystick_service(). */
+    /* Edge-triggered console & menu hotkeys matching EclaireXL handle_MCC():
+     *   Start -> F6, Back -> F7, X / LT / RT -> F8 (Option),
+     *   LB+RT / RB+R3 -> F9 (Warm reset), LT+RT / LT+R3 -> F10 (Cold boot),
+     *   B (outside menu) -> F11, Y / Guide -> F12, L3+R3 -> Esc. */
     uint8_t hk = 0;
-    if (d0 & 0x10u) hk |= XBOX_HK_START;
-    if (d0 & 0x20u) hk |= XBOX_HK_BACK;
-    if (d1 & 0x40u) hk |= XBOX_HK_X;
-    if (!in_menu && (d1 & 0x20u)) hk |= XBOX_HK_F11;
-    if (d1 & (0x80u | 0x04u))     hk |= XBOX_HK_F12;
+    if (d0 & 0x10u)                hk |= XBOX_HK_START;
+    if (d0 & 0x20u)                hk |= XBOX_HK_BACK;
+    if ((d1 & 0x40u) || lt || rt)  hk |= XBOX_HK_OPTION;
+    if ((lb && rt) || (rb && r3))  hk |= XBOX_HK_F9;
+    if ((lt && rt) || (lt && r3))  hk |= XBOX_HK_F10;
+    if (!in_menu && (d1 & 0x20u))  hk |= XBOX_HK_F11;
+    if (d1 & (0x80u | 0x04u))      hk |= XBOX_HK_F12;
+    if (l3 && r3)                  hk |= XBOX_HK_ESC;
 
     if (st != sl->state || hk != sl->xbox_hk_live) {
         sl->state        = st;
@@ -661,11 +673,14 @@ void usb_joystick_service(void)
             if (!changed) continue;
             s_slots[i].xbox_hk_prev = hk;
 
-            if (changed & XBOX_HK_START) usb_keyboard_key_event(HID_KEY_F6,  (hk & XBOX_HK_START) ? 1 : 0);
-            if (changed & XBOX_HK_BACK)  usb_keyboard_key_event(HID_KEY_F7,  (hk & XBOX_HK_BACK)  ? 1 : 0);
-            if (changed & XBOX_HK_X)     usb_keyboard_key_event(HID_KEY_F8,  (hk & XBOX_HK_X)     ? 1 : 0);
-            if (changed & XBOX_HK_F11)   usb_keyboard_key_event(HID_KEY_F11, (hk & XBOX_HK_F11)   ? 1 : 0);
-            if (changed & XBOX_HK_F12)   usb_keyboard_key_event(HID_KEY_F12, (hk & XBOX_HK_F12)   ? 1 : 0);
+            if (changed & XBOX_HK_START)  usb_keyboard_key_event(HID_KEY_F6,  (hk & XBOX_HK_START)  ? 1 : 0);
+            if (changed & XBOX_HK_BACK)   usb_keyboard_key_event(HID_KEY_F7,  (hk & XBOX_HK_BACK)   ? 1 : 0);
+            if (changed & XBOX_HK_OPTION) usb_keyboard_key_event(HID_KEY_F8,  (hk & XBOX_HK_OPTION) ? 1 : 0);
+            if (changed & XBOX_HK_F9)     usb_keyboard_key_event(HID_KEY_F9,  (hk & XBOX_HK_F9)     ? 1 : 0);
+            if (changed & XBOX_HK_F10)    usb_keyboard_key_event(HID_KEY_F10, (hk & XBOX_HK_F10)    ? 1 : 0);
+            if (changed & XBOX_HK_F11)    usb_keyboard_key_event(HID_KEY_F11, (hk & XBOX_HK_F11)    ? 1 : 0);
+            if (changed & XBOX_HK_F12)    usb_keyboard_key_event(HID_KEY_F12, (hk & XBOX_HK_F12)    ? 1 : 0);
+            if (changed & XBOX_HK_ESC)    usb_keyboard_key_event(HID_KEY_ESC, (hk & XBOX_HK_ESC)    ? 1 : 0);
         }
     }
 
