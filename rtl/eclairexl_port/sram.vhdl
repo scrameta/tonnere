@@ -46,11 +46,12 @@ END sram;
 
 -- Timing (T = one clk cycle, ~17.6ns; clk_fast = 4 x clk from the same PLL, phase aligned):
 --
---   E0                 E0+T/4             E0+3T/4             E1
---   | request captured  |                  |                   |  complete
---   | address/data/LB/UB registered        |                   |
---   |                   WE_N low --------->| WE_N high         |
---   |                   DQ driven ---------------------------->| DQ released
+--   E0           E0+T/4        E0+T/2                    E1           E1+T/4
+--   | request     |             |                         | complete   |
+--   | address/data/LB/UB registered, on the pins ------------------------>| back to core address
+--   |             DQ driven ---------------------------------------------->| released
+--   |             |             WE_N low ---------------->| WE_N high  |
+--   | OE_N high for the write cycle and the cycle after it (no DQ contention)
 --
 -- Reads are unchanged: the SRAM sees the core's address combinationally, so a
 -- read has the request cycle plus the access cycle to settle (tAA 10ns).
@@ -58,9 +59,10 @@ END sram;
 -- Writes no longer use the combinational address. The core's address can
 -- glitch for most of a cycle after E0 while the mmu changes state, and it moves
 -- to the next request at E1. The SRAM's address setup/hold to WE are 0ns, so
--- during a write the pins take a registered copy of address and byte lanes, and
--- WE is only low for the middle half of the cycle (8.8ns, tPWE is 8ns for -10):
---   address/LB/UB setup to WE fall  ~ T/4 (4.4ns)
+-- during a write the pins take a registered copy of address and byte lanes
+-- (through a read/write mux, which costs ~8ns to the pins at the slow corner),
+-- and WE is only low for the second half of the cycle (8.8ns, tPWE is 8ns for -10):
+--   address/LB/UB setup to WE fall  ~ T/2 minus the mux path (about 4ns)
 --   data setup to WE rise           ~ 3T/4 (13ns, tSD 6ns)
 --   data/address hold after WE rise ~ T/4 (4.4ns)
 -- WE_N, OE_N, DQ out and DQ output enable all come straight from registers so
@@ -90,6 +92,8 @@ ARCHITECTURE registered_write OF sram IS
 	signal phase_reg : unsigned(1 downto 0);
 	signal we_n_fast_reg : std_logic;
 	signal dq_oe_fast_reg : std_logic;
+	signal wr_sel_fast_reg : std_logic; -- holds the write address on the pins until E1+T/4
+	signal wr_sel : std_logic;
 
 	signal low_byte : std_logic_vector(7 downto 0);
 BEGIN
@@ -113,7 +117,7 @@ BEGIN
 
 			request_reg <= request;
 			write_reg <= request and wren;
-			oe_n_reg <= request and wren;
+			oe_n_reg <= (request and wren) or write_reg;
 
 			if (request = '1') then
 				wr_addr_reg <= address(18 downto 1);
@@ -128,7 +132,7 @@ BEGIN
 		end if;
 	end process;
 
-	-- clk_fast domain: place WE and the DQ drive inside the clk cycle.
+	-- clk_fast domain: place WE, the DQ drive and the address hold around the clk cycle.
 	-- toggle_reg flips on every clk edge; the first clk_fast edge to see the new
 	-- value is E+T/4. phase_reg counts the clk_fast edges after that one.
 	first_quarter <= toggle_reg xor toggle_fast_reg;
@@ -140,6 +144,7 @@ BEGIN
 			phase_reg <= (others=>'0');
 			we_n_fast_reg <= '1';
 			dq_oe_fast_reg <= '0';
+			wr_sel_fast_reg <= '0';
 		elsif (clk_fast'event and clk_fast='1') then
 			toggle_fast_reg <= toggle_reg;
 
@@ -149,21 +154,26 @@ BEGIN
 				phase_reg <= phase_reg + 1;
 			end if;
 
-			if (first_quarter = '1') then        -- E+T/4
-				we_n_fast_reg <= not(write_reg);
+			-- E+T/4: start (or, a cycle later, stop) driving DQ and holding the write address.
+			-- Writes are at least two clk cycles apart, so this never cuts one short.
+			if (first_quarter = '1') then
 				dq_oe_fast_reg <= write_reg;
-			elsif (phase_reg = "10") then        -- E+3T/4
-				we_n_fast_reg <= '1';
+				wr_sel_fast_reg <= write_reg;
+			end if;
+
+			if (phase_reg = "01") then           -- E+T/2
+				we_n_fast_reg <= not(write_reg);
 			elsif (phase_reg = "11") then        -- next E
-				dq_oe_fast_reg <= '0';
+				we_n_fast_reg <= '1';
 			end if;
 		end if;
 	end process;
 
 	-- output
-	SRAM_ADDR <= wr_addr_reg when write_reg = '1' else address(18 downto 1);
-	SRAM_LB_N <= wr_lb_n_reg when write_reg = '1' else lb_n;
-	SRAM_UB_N <= wr_ub_n_reg when write_reg = '1' else ub_n;
+	wr_sel <= write_reg or wr_sel_fast_reg;
+	SRAM_ADDR <= wr_addr_reg when wr_sel = '1' else address(18 downto 1);
+	SRAM_LB_N <= wr_lb_n_reg when wr_sel = '1' else lb_n;
+	SRAM_UB_N <= wr_ub_n_reg when wr_sel = '1' else ub_n;
 	SRAM_CE_N <= '0';
 	SRAM_OE_N <= oe_n_reg;
 	SRAM_WE_N <= we_n_fast_reg;

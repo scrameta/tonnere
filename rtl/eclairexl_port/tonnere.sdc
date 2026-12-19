@@ -34,9 +34,12 @@ set_clock_groups -asynchronous \
 # construction (see sram.vhdl), so they need no output delay here.
 #
 # During a write the SRAM pins take sram.vhdl's registered address and byte
-# lanes through a read/write mux. They must be at the pins before WE falls at
-# E+T/4 (4.4ns) plus WE's own IOE clock-to-pin time, so budget 6.0ns from those
-# registers to the pins.
+# lanes through a read/write mux. They must be at the pins before WE falls,
+# which is E+T/2 (8.8ns) plus WE's clock latency and IOE clock-to-pin time.
+# set_max_delay has no latch clock here (no output delay on these ports), so it
+# is a plain launch-to-pin check that includes the launch clock latency. 13.0ns
+# is 8.8ns plus a fast-corner estimate (~4.2ns) of WE's latency + tco, so it
+# compares slow-corner address arrival against an early WE fall.
 #
 # Reads still see the core's address combinationally and have two clk cycles
 # to settle, as before; those paths are left unconstrained, as before.
@@ -48,7 +51,7 @@ set_clock_groups -asynchronous \
 set sram_clk [get_clocks {pll_atari1|altpll_component|auto_generated|pll1|clk[1]}]
 
 set_max_delay -from [get_registers {*sram1|wr_addr_reg[*] *sram1|wr_lb_n_reg *sram1|wr_ub_n_reg *sram1|write_reg*}] \
-              -to   [get_ports {SRAM2_A[*] SRAM2_LB_N SRAM2_UB_N}] 6.0
+              -to   [get_ports {SRAM2_A[*] SRAM2_LB_N SRAM2_UB_N}] 13.0
 
 set_input_delay -clock $sram_clk -max 11.0 [get_ports {SRAM2_D[*]}]
 set_input_delay -clock $sram_clk -min  1.5 [get_ports {SRAM2_D[*]}]
