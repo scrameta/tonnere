@@ -99,3 +99,43 @@ void board_periph_init(void)
     board_usb_hs_init();
 #endif
 }
+
+/* ---- HardFault dump --------------------------------------------------- */
+/* Called from HardFault_Handler with the exception stack frame. Polls the
+ * debug UART directly (no HAL, no interrupts) and never returns. */
+static void fault_putc(char c)
+{
+    USART_TypeDef *u = huart_debug.Instance;
+    while ((u->SR & USART_SR_TXE) == 0) { }
+    u->DR = (uint8_t)c;
+}
+static void fault_puts(const char *p) { while (*p) fault_putc(*p++); }
+static void fault_hex(const char *name, uint32_t v)
+{
+    static const char hx[] = "0123456789ABCDEF";
+    fault_puts(name);
+    for (int i = 28; i >= 0; i -= 4) fault_putc(hx[(v >> i) & 0xF]);
+    fault_puts(" ");
+}
+
+void board_fault_dump(uint32_t *frame, uint32_t exc_return)
+{
+    fault_puts("\r\n*** HARDFAULT ***\r\n");
+    fault_hex("PC=", frame[6]);
+    fault_hex("LR=", frame[5]);
+    fault_hex("PSR=", frame[7]);
+    fault_hex("EXC=", exc_return);
+    fault_puts("\r\n");
+    fault_hex("R0=", frame[0]);
+    fault_hex("R1=", frame[1]);
+    fault_hex("R2=", frame[2]);
+    fault_hex("R3=", frame[3]);
+    fault_hex("R12=", frame[4]);
+    fault_puts("\r\n");
+    fault_hex("CFSR=", SCB->CFSR);
+    fault_hex("HFSR=", SCB->HFSR);
+    fault_hex("MMFAR=", SCB->MMFAR);
+    fault_hex("BFAR=", SCB->BFAR);
+    fault_puts("\r\n");
+    for (;;) { }
+}

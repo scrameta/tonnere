@@ -88,7 +88,15 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-
+  /* Hand the faulting stack frame (MSP or PSP, per EXC_RETURN) to the
+   * dumper in board.c, which prints it on the debug UART and then spins. */
+  __asm volatile (
+    "tst lr, #4        \n"
+    "ite eq            \n"
+    "mrseq r0, msp     \n"
+    "mrsne r0, psp     \n"
+    "mov r1, lr        \n"
+    "b board_fault_dump\n");
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {

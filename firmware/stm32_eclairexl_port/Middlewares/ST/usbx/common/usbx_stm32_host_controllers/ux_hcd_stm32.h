@@ -135,9 +135,30 @@ typedef struct
     volatile ULONG  urb_notready;
     volatile ULONG  urb_error;
     volatile ULONG  urb_stall;
+    volatile ULONG  rearm;
 } UX_HCD_STM32_DIAG;
 extern UX_HCD_STM32_DIAG ux_hcd_stm32_diag[2];
 #define UX_HCD_STM32_DIAG_IDX(h)  (((h) -> Instance == USB_OTG_FS) ? 0 : 1)
+
+/* Tonnere: a channel HAL believes is armed (state idle, URB idle, set by
+   SubmitRequest) but which the core has disabled with nothing pending.  */
+static inline UINT _ux_hcd_stm32_channel_lost(UX_HCD_STM32 *hcd_stm32, UINT ch)
+{
+HCD_HandleTypeDef *h = hcd_stm32 -> hcd_handle;
+USB_OTG_HostChannelTypeDef *hc = (USB_OTG_HostChannelTypeDef *)
+        ((uint32_t) h -> Instance + USB_OTG_HOST_CHANNEL_BASE + ch * USB_OTG_HOST_CHANNEL_SIZE);
+
+    return((h -> hc[ch].state == HC_IDLE) && (h -> hc[ch].urb_state == URB_IDLE) &&
+           ((hc -> HCCHAR & USB_OTG_HCCHAR_CHENA) == 0U) && (hc -> HCINT == 0U));
+}
+
+static inline VOID _ux_hcd_stm32_channel_rearm(UX_HCD_STM32 *hcd_stm32, UINT ch)
+{
+HCD_HandleTypeDef *h = hcd_stm32 -> hcd_handle;
+
+    ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(h)].rearm++;
+    (void) USB_HC_StartXfer(h -> Instance, &h -> hc[ch], (uint8_t) h -> Init.dma_enable);
+}
 
 
 #define USBH_PID_SETUP                            0U

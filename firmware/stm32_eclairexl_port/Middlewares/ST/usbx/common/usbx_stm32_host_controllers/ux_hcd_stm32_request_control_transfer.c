@@ -31,6 +31,37 @@
 #include "ux_host_stack.h"
 
 
+/* Tonnere: wait for a control-transfer phase. Through the HS hub a channel
+   is sometimes left disarmed with nothing pending (HAL state idle, channel
+   disabled, no interrupt), and the transfer then sat out the full 10 s
+   timeout. Wait in short slices and re-arm such a lost channel.  */
+static UINT _ux_hcd_stm32_ctrl_wait(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed, UX_TRANSFER *transfer_request)
+{
+ULONG   waited = 0;
+UINT    lost = 0;
+UINT    status;
+
+    for (;;)
+    {
+        status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(20));
+        if (status == UX_SUCCESS)
+            return(status);
+        waited += 20;
+        if (waited >= UX_CONTROL_TRANSFER_TIMEOUT)
+            return(status);
+        if (_ux_hcd_stm32_channel_lost(hcd_stm32, ed -> ux_stm32_ed_channel))
+        {
+            if (++lost >= 2)
+            {
+                _ux_hcd_stm32_channel_rearm(hcd_stm32, ed -> ux_stm32_ed_channel);
+                lost = 0;
+            }
+        }
+        else
+            lost = 0;
+    }
+}
+
 /* Tonnere bring-up: dump the channel when a control transfer times out
    (logger.h lives in the app; declared here to keep the include path).  */
 extern void log_printf(const char *fmt, ...);
@@ -88,7 +119,7 @@ UINT        status;
                                  transfer_request -> ux_transfer_request_data_pointer + total,
                                  (uint16_t) chunk, 0);
 
-        status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+        status =  _ux_hcd_stm32_ctrl_wait(hcd_stm32, ed, transfer_request);
         if (status != UX_SUCCESS)
         {
             _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request);
@@ -240,7 +271,7 @@ UCHAR *                 saved_request_data_pointer;
     HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel, 0, EP_TYPE_CTRL, USBH_PID_SETUP, setup_request, 8, 0);
 
     /* Wait for the completion of the transfer request.  */
-    status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+    status =  _ux_hcd_stm32_ctrl_wait(hcd_stm32, ed, transfer_request);
 
     /* Restore original data buffer pointer.  */
     transfer_request -> ux_transfer_request_data_pointer = saved_request_data_pointer;
@@ -354,7 +385,7 @@ UCHAR *                 saved_request_data_pointer;
                                      transfer_request -> ux_transfer_request_packet_length, 0);
 
             /* Wait for the completion of the transfer request.  */
-            status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+            status =  _ux_hcd_stm32_ctrl_wait(hcd_stm32, ed, transfer_request);
 
             /* If the semaphore did not succeed we probably have a time out.  */
             if (status != UX_SUCCESS)
@@ -428,7 +459,7 @@ UCHAR *                 saved_request_data_pointer;
                              EP_TYPE_CTRL, USBH_PID_DATA, 0, 0, 0);
 
     /* Wait for the completion of the transfer request.  */
-    status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, UX_MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+    status =  _ux_hcd_stm32_ctrl_wait(hcd_stm32, ed, transfer_request);
 
     /* Restore the original transfer parameter.  */
     transfer_request -> ux_transfer_request_requested_length = saved_requested_length;
