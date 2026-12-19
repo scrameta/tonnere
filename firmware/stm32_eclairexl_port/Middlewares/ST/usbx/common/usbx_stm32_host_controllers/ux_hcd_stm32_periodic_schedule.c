@@ -96,6 +96,20 @@ UX_TRANSFER         *transfer_request;
            enumerated. Submit instead once at least one interval has passed
            since the last submit.  */
         transfer_request = ed -> ux_stm32_ed_transfer_request;
+
+        /* Tonnere: a lost channel (see _ux_hcd_stm32_channel_lost) with a
+           complete-split pending would block this endpoint for good; drop
+           the split and let the normal interval restart it.  */
+        if (transfer_request &&
+            (hcd_stm32 -> hcd_handle -> hc[ed -> ux_stm32_ed_channel].do_csplit == 1U) &&
+            _ux_hcd_stm32_channel_lost(hcd_stm32, ed -> ux_stm32_ed_channel) &&
+            (((frame_number - ed -> ux_stm32_ed_last_frame) & UX_HCD_STM32_FRNUM_MASK) >
+                (ULONG) ed -> ux_stm32_ed_interval_mask))
+        {
+            hcd_stm32 -> hcd_handle -> hc[ed -> ux_stm32_ed_channel].do_csplit = 0U;
+            ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hcd_stm32 -> hcd_handle)].rearm++;
+        }
+
         if (transfer_request &&
             (ed -> ux_stm32_ed_status != UX_HCD_STM32_ED_STATUS_ABORTED) &&
             /* not while a split transaction is still in flight */
