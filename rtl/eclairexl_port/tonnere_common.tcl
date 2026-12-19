@@ -87,9 +87,6 @@ set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -
 
 set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
 
-set_global_assignment -name ENABLE_SIGNALTAP ON
-set_global_assignment -name USE_SIGNALTAP_FILE video.stp
-
 set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to SIO_MOTOR
 
 set_global_assignment -name VHDL_FILE sram.vhdl
@@ -174,7 +171,6 @@ set_global_assignment -name VHDL_FILE components/synchronizer.vhdl
 set_global_assignment -name SYSTEMVERILOG_FILE components/rgb2ypbpr.sv
 set_global_assignment -name VHDL_FILE components/generic_ram_infer.vhdl
 set_global_assignment -name VHDL_FILE components/simple_low_pass_filter.vhdl
-set_global_assignment -name SIGNALTAP_FILE video.stp
 set_global_assignment -name VHDL_FILE encoder.vhd
 set_global_assignment -name QIP_FILE altddio_out1.qip
 set_global_assignment -name VHDL_FILE i2smaster.vhdl
