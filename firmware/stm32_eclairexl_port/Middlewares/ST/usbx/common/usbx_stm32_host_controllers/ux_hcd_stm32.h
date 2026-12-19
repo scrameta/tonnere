@@ -123,6 +123,22 @@ typedef struct UX_HCD_STM32_ED_STRUCT
 /* HFNUM.FRNUM wraps after 0x3FFF in both FS and HS host mode.  */
 #define UX_HCD_STM32_FRNUM_MASK                   0x3FFFU
 
+/* Tonnere: per-controller event counters for bring-up logging, index 0 = FS,
+   1 = HS. Written from the OTG IRQ, read by the app's USB diag thread.  */
+typedef struct
+{
+    volatile ULONG  connect;
+    volatile ULONG  disconnect;
+
+    volatile ULONG  periodic_submit;
+    volatile ULONG  urb_done;
+    volatile ULONG  urb_notready;
+    volatile ULONG  urb_error;
+    volatile ULONG  urb_stall;
+} UX_HCD_STM32_DIAG;
+extern UX_HCD_STM32_DIAG ux_hcd_stm32_diag[2];
+#define UX_HCD_STM32_DIAG_IDX(h)  (((h) -> Instance == USB_OTG_FS) ? 0 : 1)
+
 
 #define USBH_PID_SETUP                            0U
 #define USBH_PID_DATA                             1U

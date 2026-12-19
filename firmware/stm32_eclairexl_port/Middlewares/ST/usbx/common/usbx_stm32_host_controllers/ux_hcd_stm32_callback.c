@@ -31,6 +31,9 @@
 #include "ux_host_stack.h"
 
 
+/* Tonnere: bring-up counters, see ux_hcd_stm32.h.  */
+UX_HCD_STM32_DIAG ux_hcd_stm32_diag[2];
+
 /**************************************************************************/
 /*                                                                        */
 /*  FUNCTION                                               RELEASE        */
@@ -81,6 +84,7 @@ UX_HCD_STM32        *hcd_stm32;
 
     /* Something happened on the root hub port. Signal it to the root hub     thread.  */
     hcd -> ux_hcd_root_hub_signal[0]++;
+    ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hhcd)].connect++;
 
     /* The controller has issued a ATTACH Root HUB signal.  */
     hcd_stm32 -> ux_hcd_stm32_controller_flag |= UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_ATTACHED;
@@ -130,6 +134,7 @@ UX_HCD_STM32        *hcd_stm32;
 /**************************************************************************/
 void HAL_HCD_Disconnect_Callback(HCD_HandleTypeDef *hhcd)
 {
+    ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hhcd)].disconnect++;
 
 UX_HCD              *hcd;
 UX_HCD_STM32        *hcd_stm32;
@@ -199,6 +204,15 @@ UX_HCD_STM32        *hcd_stm32;
 UX_HCD_STM32_ED     *ed;
 UX_TRANSFER         *transfer_request;
 
+
+    /* Tonnere: bring-up counters.  */
+    {
+        UX_HCD_STM32_DIAG *d = &ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hhcd)];
+        if (urb_state == URB_DONE)          d -> urb_done++;
+        else if (urb_state == URB_NOTREADY) d -> urb_notready++;
+        else if (urb_state == URB_ERROR)    d -> urb_error++;
+        else if (urb_state == URB_STALL)    d -> urb_stall++;
+    }
 
     /* Check the URB state.  */
     if (urb_state == URB_DONE || urb_state == URB_STALL || urb_state == URB_ERROR || urb_state == URB_NOTREADY)

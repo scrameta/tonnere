@@ -102,6 +102,7 @@ UX_TRANSFER         *transfer_request;
         {
             {
                 ed -> ux_stm32_ed_last_frame = (USHORT)(frame_number & UX_HCD_STM32_FRNUM_MASK);
+                ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hcd_stm32 -> hcd_handle)].periodic_submit++;
 
                 /* Get Endpoint bmAttributes */
                 ep_bmAttributes = ed -> ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes;
