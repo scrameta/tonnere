@@ -31,6 +31,57 @@
 #include "ux_host_stack.h"
 
 
+/* Tonnere: IN data stage of a control transfer through a TT, one
+   max-packet per HAL request (see the call site).  */
+static UINT _ux_hcd_stm32_control_in_split(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed,
+                                           UX_TRANSFER *transfer_request)
+{
+UX_ENDPOINT *endpoint = (UX_ENDPOINT *) transfer_request -> ux_transfer_request_endpoint;
+ULONG       mps = endpoint -> ux_endpoint_descriptor.wMaxPacketSize;
+ULONG       requested = transfer_request -> ux_transfer_request_requested_length;
+ULONG       total = 0;
+ULONG       chunk;
+ULONG       got;
+UINT        status;
+
+    if (mps == 0)
+        mps = 8;
+
+    do
+    {
+        chunk = UX_MIN(mps, requested - total);
+
+        /* The completion callback advances the ED to the next request, so
+           re-arm it for every packet.  */
+        ed -> ux_stm32_ed_transfer_request = transfer_request;
+        transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_STATUS_PENDING;
+
+        HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel, 1,
+                                 EP_TYPE_CTRL, USBH_PID_DATA,
+                                 transfer_request -> ux_transfer_request_data_pointer + total,
+                                 (uint16_t) chunk, 0);
+
+        status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+        if (status != UX_SUCCESS)
+        {
+            _ux_host_stack_transfer_request_abort(transfer_request);
+            transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_TIMEOUT;
+            return(UX_TRANSFER_TIMEOUT);
+        }
+        if (transfer_request -> ux_transfer_request_completion_code != UX_SUCCESS)
+            return(transfer_request -> ux_transfer_request_completion_code);
+
+        got = HAL_HCD_HC_GetXferCount(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+        total += got;
+
+    /* A short packet ends the data stage.  */
+    } while ((got == mps) && (total < requested));
+
+    transfer_request -> ux_transfer_request_actual_length = total;
+    return(UX_SUCCESS);
+}
+
+
 /**************************************************************************/
 /*                                                                        */
 /*  FUNCTION                                               RELEASE        */
@@ -251,46 +302,62 @@ UCHAR *                 saved_request_data_pointer;
         /* Reset actual length.  */
         transfer_request -> ux_transfer_request_actual_length = 0;
 
-        /* Submit the transfer request.  */
-        HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel,
-                                 (transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN ? 1 : 0,
-                                 EP_TYPE_CTRL, USBH_PID_DATA,
-                                 transfer_request -> ux_transfer_request_data_pointer,
-                                 transfer_request -> ux_transfer_request_packet_length, 0);
-
-        /* Wait for the completion of the transfer request.  */
-        status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
-
-        /* If the semaphore did not succeed we probably have a time out.  */
-        if (status != UX_SUCCESS)
+        /* Tonnere: a LS/FS device behind a high-speed hub (split
+           transactions). The HAL re-arms a multi-packet IN by re-enabling
+           the channel with the complete-split bit still set, which skips
+           the start-split the hub needs for every packet, so only the first
+           packet arrives (the 18-byte device descriptor came back as 8).
+           Run the IN data stage one packet per request instead.  */
+        if (((transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN) &&
+            (hcd_stm32 -> hcd_handle -> hc[ed -> ux_stm32_ed_channel].do_ssplit == 1U))
         {
-
-            /* All transfers pending need to abort. There may have been a partial transfer.  */
-            _ux_host_stack_transfer_request_abort(transfer_request);
-
-            /* There was an error, return to the caller.  */
-            transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_TIMEOUT;
-
-            /* If trace is enabled, insert this event into the trace buffer.  */
-            UX_TRACE_IN_LINE_INSERT(UX_TRACE_ERROR, UX_TRANSFER_TIMEOUT, transfer_request, 0, 0, UX_TRACE_ERRORS, 0, 0)
-
-            return(UX_TRANSFER_TIMEOUT);
-
+            status = _ux_hcd_stm32_control_in_split(hcd_stm32, ed, transfer_request);
+            if (status != UX_SUCCESS)
+                return(status);
         }
-
-        /* Check the transfer request completion code.  */
-        if (transfer_request -> ux_transfer_request_completion_code != UX_SUCCESS)
+        else
         {
+            /* Submit the transfer request.  */
+            HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel,
+                                     (transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN ? 1 : 0,
+                                     EP_TYPE_CTRL, USBH_PID_DATA,
+                                     transfer_request -> ux_transfer_request_data_pointer,
+                                     transfer_request -> ux_transfer_request_packet_length, 0);
 
-            /* Return completion to caller.  */
-            return(transfer_request -> ux_transfer_request_completion_code);
-        }
+            /* Wait for the completion of the transfer request.  */
+            status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
 
-        if ((transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN)
-        {
+            /* If the semaphore did not succeed we probably have a time out.  */
+            if (status != UX_SUCCESS)
+            {
 
-            /* Get the actual transfer length.  */
-            transfer_request -> ux_transfer_request_actual_length = HAL_HCD_HC_GetXferCount(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+                /* All transfers pending need to abort. There may have been a partial transfer.  */
+                _ux_host_stack_transfer_request_abort(transfer_request);
+
+                /* There was an error, return to the caller.  */
+                transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_TIMEOUT;
+
+                /* If trace is enabled, insert this event into the trace buffer.  */
+                UX_TRACE_IN_LINE_INSERT(UX_TRACE_ERROR, UX_TRANSFER_TIMEOUT, transfer_request, 0, 0, UX_TRACE_ERRORS, 0, 0)
+
+                return(UX_TRANSFER_TIMEOUT);
+
+            }
+
+            /* Check the transfer request completion code.  */
+            if (transfer_request -> ux_transfer_request_completion_code != UX_SUCCESS)
+            {
+
+                /* Return completion to caller.  */
+                return(transfer_request -> ux_transfer_request_completion_code);
+            }
+
+            if ((transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN)
+            {
+
+                /* Get the actual transfer length.  */
+                transfer_request -> ux_transfer_request_actual_length = HAL_HCD_HC_GetXferCount(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+            }
         }
     }
 
