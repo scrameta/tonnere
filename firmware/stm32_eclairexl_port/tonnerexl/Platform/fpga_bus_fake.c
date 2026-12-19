@@ -56,6 +56,7 @@ fpga_status_t fpga_bus_init(void) {
     g.reg[REG_IFACE_MAGIC]   = FPGA_IFACE_MAGIC;
     g.reg[REG_IFACE_VERSION] = FPGA_IFACE_VERSION;
     if (fpga_iface_magic() != FPGA_IFACE_MAGIC) return FPGA_ERR_MAGIC;
+    if (!fpga_iface_version_supported(fpga_iface_version())) return FPGA_ERR_VERSION;
     return FPGA_OK;
 }
 uint16_t fpga_iface_magic(void)   { return g.reg[REG_IFACE_MAGIC]; }

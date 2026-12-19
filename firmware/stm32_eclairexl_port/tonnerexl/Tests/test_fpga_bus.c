@@ -15,6 +15,11 @@ static void test_identity(void) {
     CHECK(fpga_bus_init() == FPGA_OK);
     CHECK_EQ_U32(fpga_iface_magic(), FPGA_IFACE_MAGIC);
     CHECK_EQ_U32(fpga_iface_version(), FPGA_IFACE_VERSION);
+    CHECK(fpga_iface_version_supported(FPGA_IFACE_VERSION));
+    CHECK(fpga_iface_version_supported(FPGA_IFACE_VERSION_MIN));
+    CHECK(fpga_iface_version_supported(FPGA_IFACE_VERSION_MAX));
+    CHECK(!fpga_iface_version_supported((uint16_t)(FPGA_IFACE_VERSION_MIN - 1u)));
+    CHECK(!fpga_iface_version_supported((uint16_t)(FPGA_IFACE_VERSION_MAX + 1u)));
 }
 
 static void test_reg_roundtrip(void) {

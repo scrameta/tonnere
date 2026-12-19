@@ -331,7 +331,7 @@ Atari window: 32K words / 64 KB, 16-bit cells, within the fixed region.
 ## 3. Register map
 
 ### Identity (R)
-`IFACE_MAGIC` (strawman `0x584C`, **TODO(mark)**), `IFACE_VERSION` (`0x0003`).
+`IFACE_MAGIC` (strawman `0x584C`, **TODO(mark)**), `IFACE_VERSION` (`0x0001`, see §9).
 
 ### Machine control (W)
 
@@ -694,11 +694,23 @@ Fixed-region slot `001` is unallocated (`NO_SELECT`).
 
 ## 9. Identity / version
 
-`IFACE_MAGIC` / `IFACE_VERSION` read at startup; mismatch → firmware safe-mode.
+`IFACE_MAGIC` / `IFACE_VERSION` read at startup.
+
+- Magic mismatch: the FPGA is treated as not yet configured. Firmware keeps
+  polling (100 ms) and logs to the serial console every ~2 s.
+- Magic OK but version outside `[FPGA_IFACE_VERSION_MIN, FPGA_IFACE_VERSION_MAX]`:
+  firmware halts before starting any threads and repeats a FATAL line on the
+  serial console every 5 s.
+
 ```
-FPGA_IFACE_MAGIC   = 0x584C   /* TODO(mark): finalise */
-FPGA_IFACE_VERSION = 0x0003
+FPGA_IFACE_MAGIC       = 0x584C   /* TODO(mark): finalise */
+FPGA_IFACE_VERSION     = 0x0001   /* 1 = first complete interface */
+FPGA_IFACE_VERSION_MIN = 0x0001
+FPGA_IFACE_VERSION_MAX = 0x0001
 ```
+
+The RTL reports the `version` generic of `fsmc_adaptor` (default 1). On any
+register-layout change: bump the generic, then adjust the firmware range.
 
 ## 10. TODO(mark) the RTL pins down
 

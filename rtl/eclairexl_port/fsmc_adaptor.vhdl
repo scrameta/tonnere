@@ -5,7 +5,7 @@ use ieee.std_logic_misc.all;   -- and_reduce
 
 entity fsmc_adaptor is
   generic (
-    version : integer := 7
+    version : integer := 1  -- IFACE_VERSION; 1 = first complete interface
   );
   port (
     CLK                     : in    std_logic;

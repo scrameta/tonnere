@@ -26,10 +26,15 @@ typedef enum {
     FPGA_ERR_TIMEOUT,
     FPGA_ERR_BUSY,
     FPGA_ERR_STATE,
+    FPGA_ERR_VERSION,   /* magic OK, IFACE_VERSION outside supported range */
 } fpga_status_t;
 
 /* ---- lifecycle ---- */
 fpga_status_t fpga_bus_init(void);        /* init mutex, verify identity */
+/* True if 'v' is within [FPGA_IFACE_VERSION_MIN, FPGA_IFACE_VERSION_MAX]. */
+static inline int fpga_iface_version_supported(uint16_t v) {
+    return v >= FPGA_IFACE_VERSION_MIN && v <= FPGA_IFACE_VERSION_MAX;
+}
 uint16_t      fpga_iface_magic(void);
 uint16_t      fpga_iface_version(void);
 

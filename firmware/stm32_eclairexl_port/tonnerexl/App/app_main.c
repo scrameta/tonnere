@@ -113,8 +113,24 @@ UINT app_main(const app_config_t *cfg) {
     {
         fpga_status_t fs = fpga_bus_init();
         if (fs == FPGA_OK) {
-            log_puts("  FPGA interface OK\r\n");
+            log_printf("  FPGA interface OK (version %u)\r\n",
+                       (unsigned)fpga_iface_version());
             break;
+        }
+        if (fs == FPGA_ERR_VERSION) {
+            /* Identity matches but the register layout is one this firmware
+             * does not support: driving it could misconfigure the core, so
+             * halt here (no threads are started). Repeat the message so a
+             * terminal attached later still sees why the board stopped. */
+            for (;;) {
+                log_printf("  FATAL: FPGA interface version %u not supported "
+                           "(firmware supports %u..%u). Halted: flash a "
+                           "matching core or firmware.\r\n",
+                           (unsigned)fpga_iface_version(),
+                           (unsigned)FPGA_IFACE_VERSION_MIN,
+                           (unsigned)FPGA_IFACE_VERSION_MAX);
+                platform_spin_us(5000000u);   /* 5 s */
+            }
         }
         if ((tries % 20u) == 0u) {
             if (fs == FPGA_ERR_MAGIC) {

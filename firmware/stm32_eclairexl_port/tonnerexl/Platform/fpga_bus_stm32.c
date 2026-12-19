@@ -29,6 +29,7 @@ fpga_status_t fpga_bus_init(void) {
     memset(s_kbd_shadow, 0, sizeof s_kbd_shadow);
     s_control_shadow = 0;
     if (fpga_iface_magic() != FPGA_IFACE_MAGIC) return FPGA_ERR_MAGIC;
+    if (!fpga_iface_version_supported(fpga_iface_version())) return FPGA_ERR_VERSION;
     return FPGA_OK;
 }
 uint16_t fpga_iface_magic(void)   { return rd(REG_IFACE_MAGIC); }
