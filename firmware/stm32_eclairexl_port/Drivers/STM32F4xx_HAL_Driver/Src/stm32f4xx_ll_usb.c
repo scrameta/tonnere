@@ -1855,7 +1855,12 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
     }
     else
     {
-      if ((hc->speed == USBH_HS_SPEED) && (hc->do_ping == 1U))
+      /* Tonnere: PING only applies to OUT. HAL leaves do_ping set after an
+         OUT that completed with NYET (it is only refreshed on SETUP), so the
+         following IN data stage of a control transfer to a HS device (the
+         hub) went out as a PING, got ACKed and never completed: the hub's
+         GetPortStatus hung and USB stopped. */
+      if ((hc->speed == USBH_HS_SPEED) && (hc->do_ping == 1U) && (hc->ep_is_in == 0U))
       {
         (void)USB_DoPing(USBx, hc->ch_num);
         return HAL_OK;

@@ -245,10 +245,10 @@ static UINT usb_host_change_cb(ULONG event, UX_HOST_CLASS *host_class, VOID *ins
 
     if (event == UX_DEVICE_INSERTION) {
         log_printf("USB: device attached (pool free=%lu)\r\n",
-                   _ux_system->ux_system_regular_memory_pool_free);
+                   _ux_system->ux_system_memory_byte_pool[UX_MEMORY_BYTE_POOL_REGULAR]->ux_byte_pool_available);
     } else if (event == UX_DEVICE_REMOVAL) {
         log_printf("USB: device removed (pool free=%lu)\r\n",
-                   _ux_system->ux_system_regular_memory_pool_free);
+                   _ux_system->ux_system_memory_byte_pool[UX_MEMORY_BYTE_POOL_REGULAR]->ux_byte_pool_available);
     }
 
     if (event == UX_HID_CLIENT_INSERTION && instance != UX_NULL) {
@@ -301,6 +301,7 @@ static void usb_diag_thread_entry(ULONG arg)
 
     for (ULONG tick = 0;; tick++) {
         tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 2u);
+        board_hang_beat++;
 
         while (err_tail != usb_err_head) {
             if (usb_err_head - err_tail > USB_ERR_RING)

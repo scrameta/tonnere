@@ -139,3 +139,63 @@ void board_fault_dump(uint32_t *frame, uint32_t exc_return)
     fault_puts("\r\n");
     for (;;) { }
 }
+
+/* ---- Hang watchdog ---------------------------------------------------- */
+/* The USB diag thread (lowest useful priority) bumps board_hang_beat every
+ * 0.5 s. board_hang_check() runs from the 1 ms TIM6 HAL tick (priority 15).
+ * If the beat stops for 3 s, dump which ThreadX thread was running and where
+ * every thread is parked, polling the UART directly. If nothing is printed
+ * at all when the log stops, the CPU is stuck in an interrupt handler (or
+ * with interrupts masked), since TIM6 could not run either. */
+#include "tx_api.h"
+#include "tx_thread.h"
+
+volatile uint32_t board_hang_beat;
+
+static void hang_thread_line(TX_THREAD *t)
+{
+    fault_puts(t->tx_thread_name ? t->tx_thread_name : "?");
+    fault_puts(": ");
+    fault_hex("st=", t->tx_thread_state);
+    if (t == _tx_thread_current_ptr) {
+        uint32_t *f = (uint32_t *)__get_PSP();
+        fault_puts("(running) ");
+        fault_hex("PC=", f[6]);
+        fault_hex("LR=", f[5]);
+    } else {
+        /* ThreadX Cortex-M4 GNU port saved context: EXC_RETURN, then
+         * s16-s31 if the thread used the FPU, then r4-r11, then the
+         * hardware frame r0-r3, r12, lr, pc, xpsr. */
+        uint32_t *sp = (uint32_t *)t->tx_thread_stack_ptr;
+        uint32_t exc = sp[0];
+        uint32_t *hw = sp + 1 + (((exc & 0x10u) == 0u) ? 16u : 0u) + 8u;
+        fault_hex("PC=", hw[6]);
+        fault_hex("LR=", hw[5]);
+    }
+    fault_puts("\r\n");
+}
+
+void board_hang_check(void)
+{
+    static uint32_t last_beat, ms;
+    static uint8_t reported;
+
+    if (board_hang_beat == 0u)          /* diag thread not started yet */
+        return;
+    if (board_hang_beat != last_beat) {
+        last_beat = board_hang_beat;
+        ms = 0;
+        reported = 0;
+        return;
+    }
+    if (reported || ++ms < 3000u)
+        return;
+    reported = 1;
+
+    fault_puts("\r\n*** HANG: USB diag thread stalled 3 s ***\r\n");
+    TX_THREAD *t = _tx_thread_created_ptr;
+    for (ULONG i = 0; t != TX_NULL && i < _tx_thread_created_count; i++) {
+        hang_thread_line(t);
+        t = t->tx_thread_created_next;
+    }
+}

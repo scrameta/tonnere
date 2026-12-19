@@ -26,7 +26,7 @@
 /*  COMPONENT DEFINITION                                   RELEASE        */ 
 /*                                                                        */ 
 /*    ux_host_class_hid_mouse.h                           PORTABLE C      */ 
-/*                                                           6.1.10       */
+/*                                                           6.1.11       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -50,6 +50,9 @@
 /*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
 /*                                            added standalone support,   */
 /*                                            resulting in version 6.1.10 */
+/*  04-25-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            fixed clients management,   */
+/*                                            resulting in version 6.1.11 */
 /*                                                                        */
 /**************************************************************************/
 
@@ -65,6 +68,13 @@
 extern   "C" { 
 
 #endif  
+
+
+/* Internal option: enable the basic USBX error checking. This define is typically used
+   while debugging application.  */
+#if defined(UX_ENABLE_ERROR_CHECKING) && !defined(UX_DEVICE_CLASS_HID_MOUSE_ENABLE_ERROR_CHECKING)
+#define UX_DEVICE_CLASS_HID_MOUSE_ENABLE_ERROR_CHECKING
+#endif
 
 
 /* Define HID Mouse Class constants.  */
@@ -93,7 +103,7 @@ typedef struct UX_HOST_CLASS_HID_MOUSE_STRUCT
 
     ULONG           ux_host_class_hid_mouse_state; 
     UX_HOST_CLASS_HID   *ux_host_class_hid_mouse_hid;
-    USHORT          ux_host_class_hid_mouse_id;    
+    USHORT          ux_host_class_hid_mouse_id;
     SLONG           ux_host_class_hid_mouse_x_position;
     SLONG           ux_host_class_hid_mouse_y_position;
     ULONG           ux_host_class_hid_mouse_buttons;
@@ -102,8 +112,14 @@ typedef struct UX_HOST_CLASS_HID_MOUSE_STRUCT
     UINT            ux_host_class_hid_mouse_enum_state;
     UINT            ux_host_class_hid_mouse_status;
 #endif
-    
+
 } UX_HOST_CLASS_HID_MOUSE;
+
+typedef struct UX_HOST_CLASS_HID_CLIENT_MOUSE_STRUCT
+{
+    UX_HOST_CLASS_HID_MOUSE     ux_host_class_hid_client_mouse_mouse;
+    UX_HOST_CLASS_HID_CLIENT    ux_host_class_hid_client_mouse_client;
+} UX_HOST_CLASS_HID_CLIENT_MOUSE;
 
 /* Define HID Mouse Class function prototypes.  */
 
@@ -116,20 +132,41 @@ UINT    _ux_host_class_hid_mouse_buttons_get(UX_HOST_CLASS_HID_MOUSE *mouse_inst
 UINT    _ux_host_class_hid_mouse_position_get(UX_HOST_CLASS_HID_MOUSE *mouse_instance, 
                                             SLONG *mouse_x_position, 
                                             SLONG *mouse_y_position);
-UINT  _ux_host_class_hid_mouse_wheel_get(UX_HOST_CLASS_HID_MOUSE *mouse_instance, 
+UINT    _ux_host_class_hid_mouse_wheel_get(UX_HOST_CLASS_HID_MOUSE *mouse_instance, 
                                             SLONG *mouse_wheel_movement); 
+
+UINT    _uxe_host_class_hid_mouse_buttons_get(UX_HOST_CLASS_HID_MOUSE *mouse_instance, 
+                                            ULONG *mouse_buttons);
+UINT    _uxe_host_class_hid_mouse_position_get(UX_HOST_CLASS_HID_MOUSE *mouse_instance, 
+                                            SLONG *mouse_x_position, 
+                                            SLONG *mouse_y_position);
+UINT    _uxe_host_class_hid_mouse_wheel_get(UX_HOST_CLASS_HID_MOUSE *mouse_instance, 
+                                            SLONG *mouse_wheel_movement); 
+
 
 /* Define HID Mouse Class API prototypes.  */
 
 #define ux_host_class_hid_mouse_entry                       _ux_host_class_hid_mouse_entry
+
+#if defined(UX_DEVICE_CLASS_HID_MOUSE_ENABLE_ERROR_CHECKING)
+
+#define ux_host_class_hid_mouse_buttons_get                 _uxe_host_class_hid_mouse_buttons_get
+#define ux_host_class_hid_mouse_position_get                _uxe_host_class_hid_mouse_position_get
+#define ux_host_class_hid_mouse_wheel_get                   _uxe_host_class_hid_mouse_wheel_get
+
+#else
+
 #define ux_host_class_hid_mouse_buttons_get                 _ux_host_class_hid_mouse_buttons_get
 #define ux_host_class_hid_mouse_position_get                _ux_host_class_hid_mouse_position_get
 #define ux_host_class_hid_mouse_wheel_get                   _ux_host_class_hid_mouse_wheel_get
+
+#endif
+
 
 /* Determine if a C++ compiler is being used.  If so, complete the standard 
    C conditional started above.  */   
 #ifdef __cplusplus
 } 
-#endif 
+#endif
 
 #endif

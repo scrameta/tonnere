@@ -85,4 +85,8 @@ void board_adc_init(void);
 void board_usb_hs_init(void);
 #endif
 
+/* Hang watchdog: beat from a low-priority thread, check from the 1 ms tick. */
+extern volatile uint32_t board_hang_beat;
+void board_hang_check(void);
+
 #endif /* TONNERE_BOARD_H */

@@ -26,7 +26,7 @@
 /*  COMPONENT DEFINITION                                   RELEASE        */ 
 /*                                                                        */ 
 /*    ux_system.h                                         PORTABLE C      */ 
-/*                                                           6.1.10       */
+/*                                                           6.3.0        */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -50,6 +50,12 @@
 /*                                            added standalone support,   */
 /*                                            added device printer name,  */
 /*                                            resulting in version 6.1.10 */
+/*  04-25-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            added device CCID name,     */
+/*                                            resulting in version 6.1.11 */
+/*  10-31-2023     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            added error checks support, */
+/*                                            resulting in version 6.3.0  */
 /*                                                                        */
 /**************************************************************************/
 
@@ -67,6 +73,9 @@ UINT  _ux_system_initialize(VOID *regular_memory_pool_start, ULONG regular_memor
                             VOID *cache_safe_memory_pool_start, ULONG cache_safe_memory_size);
 UINT  _ux_system_uninitialize(VOID);
 UINT  _ux_system_tasks_run(VOID);
+
+UINT  _uxe_system_initialize(VOID *regular_memory_pool_start, ULONG regular_memory_size, 
+                            VOID *cache_safe_memory_pool_start, ULONG cache_safe_memory_size);
 #endif
 
 /* Define System component external data references.  */
@@ -145,6 +154,7 @@ extern UCHAR _ux_system_slave_class_cdc_ecm_name[];
 extern UCHAR _ux_system_slave_class_dfu_name[];
 
 extern UCHAR _ux_system_device_class_printer_name[];
+extern UCHAR _ux_system_device_class_ccid_name[];
 
 #if defined(UX_HOST_SIDE_ONLY)
 #define _ux_system_host_tasks_run      _ux_host_stack_tasks_run

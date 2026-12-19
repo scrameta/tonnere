@@ -26,7 +26,7 @@
 /*  COMPONENT DEFINITION                                   RELEASE        */ 
 /*                                                                        */ 
 /*    ux_host_class_hid_remote_control.h                  PORTABLE C      */ 
-/*                                                           6.1.8        */
+/*                                                           6.1.11       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -47,6 +47,9 @@
 /*                                            added extern "C" keyword    */
 /*                                            for compatibility with C++, */
 /*                                            resulting in version 6.1.8  */
+/*  04-25-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            fixed clients management,   */
+/*                                            resulting in version 6.1.11 */
 /*                                                                        */
 /**************************************************************************/
 
@@ -62,6 +65,13 @@
 extern   "C" { 
 
 #endif  
+
+
+/* Internal option: enable the basic USBX error checking. This define is typically used
+   while debugging application.  */
+#if defined(UX_ENABLE_ERROR_CHECKING) && !defined(UX_DEVICE_CLASS_HID_REMOTE_CONTROL_ENABLE_ERROR_CHECKING)
+#define UX_DEVICE_CLASS_HID_REMOTE_CONTROL_ENABLE_ERROR_CHECKING
+#endif
 
 
 /* Define HID Remote Control Class constants.  */
@@ -86,6 +96,14 @@ typedef struct UX_HOST_CLASS_HID_REMOTE_CONTROL_STRUCT
     ULONG           *ux_host_class_hid_remote_control_usage_array_tail;
 } UX_HOST_CLASS_HID_REMOTE_CONTROL;
 
+typedef struct UX_HOST_CLASS_HID_CLIENT_REMOTE_CONTROL_STRUCT
+{
+    UX_HOST_CLASS_HID_REMOTE_CONTROL
+                    ux_host_class_hid_client_remote_control_remote_control;
+    UX_HOST_CLASS_HID_CLIENT
+                    ux_host_class_hid_client_remote_control_client;
+} UX_HOST_CLASS_HID_CLIENT_REMOTE_CONTROL;
+
 /* Define HID Remote Control Class function prototypes.  */
 
 VOID    _ux_host_class_hid_remote_control_callback(UX_HOST_CLASS_HID_REPORT_CALLBACK *callback);
@@ -94,10 +112,22 @@ UINT    _ux_host_class_hid_remote_control_deactivate(UX_HOST_CLASS_HID_CLIENT_CO
 UINT    _ux_host_class_hid_remote_control_entry(UX_HOST_CLASS_HID_CLIENT_COMMAND *command);
 UINT    _ux_host_class_hid_remote_control_usage_get(UX_HOST_CLASS_HID_REMOTE_CONTROL *remote_control_instance, ULONG *usage, ULONG *value);
 
+UINT    _uxe_host_class_hid_remote_control_usage_get(UX_HOST_CLASS_HID_REMOTE_CONTROL *remote_control_instance, ULONG *usage, ULONG *value);
+
+
 /* Define HID Keyboard Class API prototypes.  */
 
 #define ux_host_class_hid_remote_control_entry                   _ux_host_class_hid_remote_control_entry
+
+#if defined(UX_DEVICE_CLASS_HID_REMOTE_CONTROL_ENABLE_ERROR_CHECKING)
+
+#define ux_host_class_hid_remote_control_usage_get               _uxe_host_class_hid_remote_control_usage_get
+
+#else
+
 #define ux_host_class_hid_remote_control_usage_get               _ux_host_class_hid_remote_control_usage_get
+
+#endif
 
 /* Determine if a C++ compiler is being used.  If so, complete the standard 
    C conditional started above.  */   
