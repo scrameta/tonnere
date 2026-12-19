@@ -101,6 +101,12 @@ UINT                   endpoint_type;
     /* We need to free the channel.  */
     hcd_stm32 -> ux_hcd_stm32_channels_ed[ed -> ux_stm32_ed_channel] =  UX_NULL;
 
+    /* Tonnere: stop the channel and drop any split state, so the next user
+       of this channel (e.g. a device re-plugged behind the HS hub) starts
+       clean.  */
+    HAL_HCD_HC_Halt(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+    HAL_HCD_HC_ClearHubInfo(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+
     /* Get endpoint type.  */
     endpoint_type = (endpoint -> ux_endpoint_descriptor.bmAttributes) & UX_MASK_ENDPOINT_TYPE;
 
