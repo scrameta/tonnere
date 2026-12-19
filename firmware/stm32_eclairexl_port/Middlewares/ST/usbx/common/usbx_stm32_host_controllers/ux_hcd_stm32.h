@@ -198,6 +198,13 @@ UX_DEVICE   *parent;
         }
         if (parent != UX_NULL)
         {
+            /* A reused channel may still carry the split state of its
+               previous user (e.g. an interrupt endpoint destroyed mid
+               complete-split on unplug); SetHubInfo does not reset it, and a
+               stale do_csplit turns the next SETUP into a complete-split.  */
+            hcd_stm32 -> hcd_handle -> hc[channel].do_csplit = 0U;
+            hcd_stm32 -> hcd_handle -> hc[channel].NyetErrCnt = 0U;
+            hcd_stm32 -> hcd_handle -> hc[channel].ErrCnt = 0U;
             HAL_HCD_HC_SetHubInfo(hcd_stm32 -> hcd_handle, (uint8_t)channel,
                                   (uint8_t)parent -> ux_device_address,
                                   (uint8_t)child -> ux_device_port_location);
