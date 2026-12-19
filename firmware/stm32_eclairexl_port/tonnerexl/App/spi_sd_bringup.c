@@ -67,9 +67,11 @@ static void spi_sd_list_root(void)
 
 static void spi_sd_test_mount(void)
 {
-    /* fx_system_initialize() is idempotent-safe to call again; the SDIO path
-     * may already have called it, but a second call is harmless. */
-    fx_system_initialize();
+    /* Never call fx_system_initialize() directly here: a second call resets
+     * FileX's opened-media list and system timer, orphaning an SDIO volume the
+     * sd_media thread may already have mounted. The guarded initialiser is a
+     * no-op once app_main has run it. */
+    simplefile_init_filex();
 
     UINT s = fx_media_open(&s_spi_media, "spisd", fx_spi_sd_driver, FX_NULL,
                            s_spi_media_buf, sizeof(s_spi_media_buf));

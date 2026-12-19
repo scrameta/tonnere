@@ -56,13 +56,22 @@ void platform_delay_us(uint32_t us) {
         tx_thread_sleep(ticks);
         us -= ticks * tick_us;
     }
+    platform_spin_us(us);
+}
+
+void platform_spin_us(uint32_t us) {
     if (us == 0u) return;
     uint32_t c_per_us = SystemCoreClock / 1000000u;
     if (c_per_us == 0u) c_per_us = 1u;
-    uint32_t start  = DWT->CYCCNT;
-    uint32_t target = us * c_per_us;
-    while ((uint32_t)(DWT->CYCCNT - start) < target) {
-        /* busy-wait for short sub-tick SIO/ATX timing */
+    /* Chunk so us * c_per_us cannot overflow the 32-bit cycle count. */
+    while (us > 0u) {
+        uint32_t chunk  = (us > 10000u) ? 10000u : us;
+        uint32_t start  = DWT->CYCCNT;
+        uint32_t target = chunk * c_per_us;
+        while ((uint32_t)(DWT->CYCCNT - start) < target) {
+            /* busy-wait: sub-tick SIO/ATX timing, or pre-scheduler waits */
+        }
+        us -= chunk;
     }
 }
 

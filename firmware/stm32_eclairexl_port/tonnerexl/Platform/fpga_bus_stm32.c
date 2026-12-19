@@ -44,9 +44,13 @@ void     fpga_reg_rmw(enum fpga_reg_index idx, uint16_t mask, uint16_t value) {
  * read-modify-write corrupts the other bits. Shadow it and write the whole
  * register from the shadow. Same pattern as the keyboard matrix shadow. */
 static void control_set_bit(int bit, int on) {
+    /* Shadow update and register write under one lock, so two threads setting
+     * different CONTROL bits cannot lose each other's change. */
+    lock();
     if (on) s_control_shadow |=  (uint16_t)(1u<<bit);
     else    s_control_shadow &= ~(uint16_t)(1u<<bit);
-    lock(); wr(REG_CONTROL, s_control_shadow); unlock();
+    wr(REG_CONTROL, s_control_shadow);
+    unlock();
 }
 void fpga_core_set_reset(int on)            { control_set_bit(CTRL_RESET_BIT, on); }
 void fpga_core_set_cold_reset(int on)       { control_set_bit(CTRL_COLD_RESET_BIT, on); }

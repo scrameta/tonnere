@@ -259,6 +259,40 @@ static void test_insert_remove_soak(void) {
     CHECK(sd_media_hw_stable());
 }
 
+/* A card-detect blip while mounted must not re-init the live volume: once the
+ * pin reads present again the state machine goes straight back to MOUNTED. */
+static void test_removal_blip_keeps_mount(void) {
+    attach_clean();
+    insert_card();
+    CHECK_EQ_U32((uint32_t)sd_media_state(), (uint32_t)SD_MEDIA_MOUNTED);
+    host_sd_set_present(0);
+    sd_media_poll();
+    CHECK_EQ_U32((uint32_t)sd_media_state(), (uint32_t)SD_MEDIA_DEBOUNCING);
+    host_sd_set_present(1);
+    settle();
+    CHECK_EQ_U32((uint32_t)sd_media_state(), (uint32_t)SD_MEDIA_MOUNTED);
+    CHECK_EQ_U32((uint32_t)sd_media_init_calls(), 1);
+    CHECK_EQ_U32((uint32_t)sd_media_abort_calls(), 0);
+    CHECK(simplefile_media_suspended() == 0);
+    pull_card();
+    CHECK_EQ_U32((uint32_t)sd_media_abort_calls(), 1);
+}
+
+/* An insertion blip that reads absent again must not run teardown on media
+ * that was never mounted. */
+static void test_insert_blip_no_teardown(void) {
+    attach_clean();
+    host_sd_set_present(1);
+    sd_media_poll();
+    CHECK_EQ_U32((uint32_t)sd_media_state(), (uint32_t)SD_MEDIA_DEBOUNCING);
+    host_sd_set_present(0);
+    settle();
+    CHECK_EQ_U32((uint32_t)sd_media_state(), (uint32_t)SD_MEDIA_ABSENT);
+    CHECK_EQ_U32((uint32_t)sd_media_init_calls(), 0);
+    CHECK_EQ_U32((uint32_t)sd_media_abort_calls(), 0);
+    CHECK_EQ_U32((uint32_t)sd_media_deinit_calls(), 0);
+}
+
 void run_sd_media_tests(void) {
     RUN(test_starts_absent);
     RUN(test_debounce_before_mount);
@@ -269,6 +303,8 @@ void run_sd_media_tests(void) {
     RUN(test_init_failure_retries_after_reinsert);
     RUN(test_events_published);
     RUN(test_insert_remove_soak);
+    RUN(test_removal_blip_keeps_mount);
+    RUN(test_insert_blip_no_teardown);
     /* Leave the media unbound so later suites start clean. */
     host_sd_set_present(0);
     settle();

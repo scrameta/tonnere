@@ -76,6 +76,10 @@ const struct sd_media_hw *platform_sd_media_hw(void);
  * timing. On STM32 this uses the Cortex-M4 DWT cycle counter; on host it uses
  * a fast virtual clock so unit tests do not sleep in real time. */
 void     platform_delay_us(uint32_t us);
+/* Pure busy-wait that never calls into the scheduler, for use before the
+ * ThreadX scheduler starts (tx_application_define / app_main), where
+ * tx_thread_sleep() fails immediately instead of waiting. */
+void     platform_spin_us(uint32_t us);
 uint32_t platform_time_us(void);
 
 /* Send a command string to the onboard ESP32 (FujiNet) over USART6 (460800

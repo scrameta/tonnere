@@ -39,6 +39,7 @@ static TX_EVENT_FLAGS_GROUP *s_events;
 static int      s_last_raw = -1;    /* last raw card-detect sample          */
 static int      s_stable;           /* consecutive polls agreeing with it   */
 static int      s_intent;           /* presence we are confirming           */
+static int      s_from_mounted;     /* DEBOUNCING entered from MOUNTED      */
 static int      s_read_only;
 static unsigned s_mounts;
 static unsigned s_fails;
@@ -121,6 +122,7 @@ void sd_media_attach(const sd_media_hw_t *hw, void *dir_arena, int dir_arena_byt
     s_last_raw    = -1;
     s_stable      = 0;
     s_intent      = 0;
+    s_from_mounted = 0;
     s_read_only   = 0;
     s_state       = SD_MEDIA_ABSENT;
     s_mounts = s_fails = 0;
@@ -216,14 +218,24 @@ void sd_media_poll(void) {
 
     switch (s_state) {
     case SD_MEDIA_ABSENT:
-        if (raw) { s_intent = raw; s_state = SD_MEDIA_DEBOUNCING; }
+        if (raw) { s_intent = raw; s_from_mounted = 0; s_state = SD_MEDIA_DEBOUNCING; }
         break;
 
     case SD_MEDIA_DEBOUNCING:
         /* Confirming one presence reading for SD_MEDIA_DEBOUNCE_POLLS polls. A
          * contact blip flips 'raw' back, which re-arms the counter, so a card
          * that is seated mid-insertion cannot mount on a transient. */
-        if (raw != s_intent) { s_intent = raw; s_stable = 1; break; }
+        if (raw != s_intent) {
+            /* A blip that returns to where we started cancels the debounce:
+             * a mounted card that reads present again stays MOUNTED (no
+             * re-init of live media), and an insert that reads absent again
+             * goes back to ABSENT (no teardown of media never mounted). */
+            if (raw == s_from_mounted) {
+                s_state = s_from_mounted ? SD_MEDIA_MOUNTED : SD_MEDIA_ABSENT;
+                break;
+            }
+            s_intent = raw; s_stable = 1; break;
+        }
         if (!settled) break;
         /* Both directions need a real transition: an insert initialises, a
          * removal MUST run the teardown. Falling straight to ABSENT here would
@@ -233,7 +245,7 @@ void sd_media_poll(void) {
         break;
 
     case SD_MEDIA_MOUNTED:
-        if (!raw) { s_intent = 0; s_state = SD_MEDIA_DEBOUNCING; }
+        if (!raw) { s_intent = 0; s_from_mounted = 1; s_state = SD_MEDIA_DEBOUNCING; }
         break;
 
     case SD_MEDIA_ERROR:

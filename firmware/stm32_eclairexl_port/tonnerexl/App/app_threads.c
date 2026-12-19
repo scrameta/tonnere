@@ -116,9 +116,12 @@ void tonnere_boot_core(void) {
     fpga_core_set_reset(0);
     machine_config_apply_all(0);    /* Si5351 already set to 576p PAL at startup */
 
-    /* Clear the RAM the 6502 boots from. ext 0x20 = SRAM here — confirm that's
-     * the chip the core maps the Atari 64k onto (if it's SDRAM, use ext 0x00,
-     * else you clear the wrong chip and boot from garbage).
+    /* Clear the RAM the 6502 boots from. ext 0x20 = FPGA block 8, which
+     * fsmc_adaptor maps to legacy 0x100000 (DMA byte addr 0x200000, bits
+     * 23..21 = "001"); the core's address_decoder sends that to its RAM port,
+     * which tonnere.vhdl wires to the SRAM2 chip. So this IS the Atari RAM,
+     * even though the adaptor comments call block 8 "SRAM1". (Block 9 / ext
+     * 0x24 lands in the flash/ROM region, not SRAM2.)
      * Board-only: the aperture window is a raw FSMC pointer (0x60000000) that
      * doesn't exist on host, so guard it. */
 #if defined(FPGA_BUS_STM32)

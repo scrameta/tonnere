@@ -105,23 +105,29 @@ UINT app_main(const app_config_t *cfg) {
     }
 
     log_puts("checking FPGA interface...\r\n");
-    while (1)
+    /* Wait for the FPGA to configure. This runs pre-scheduler (app_main is
+     * called from tx_application_define), so tx_thread_sleep() would return
+     * TX_CALLER_ERROR at once and not wait: busy-wait with platform_spin_us()
+     * instead, and only log every ~2 s so the UART is not flooded. */
+    for (uint32_t tries = 0;; tries++)
     {
         fpga_status_t fs = fpga_bus_init();
-        if (fs == FPGA_ERR_MAGIC) {
-            /* Identity mismatch: RTL/firmware contract skew, or FPGA not yet
-             * configured/responding. Continue in a limited mode rather than
-             * trusting the bus — hello-world still completes. */
-             log_printf("  FPGA identity = 0x%04X ver 0x%04X (expected magic 0x%04X)\r\n",
-                        fpga_iface_magic(), fpga_iface_version(), FPGA_IFACE_MAGIC);
-             log_puts("  -> FPGA not matched; waiting\r\n");
-             tx_thread_sleep(100);
-        } else if (fs != FPGA_OK) {
-            log_puts("  fpga_bus_init failed\r\n");
-        } else {
+        if (fs == FPGA_OK) {
             log_puts("  FPGA interface OK\r\n");
             break;
         }
+        if ((tries % 20u) == 0u) {
+            if (fs == FPGA_ERR_MAGIC) {
+                /* Identity mismatch: RTL/firmware contract skew, or FPGA not
+                 * yet configured/responding. */
+                log_printf("  FPGA identity = 0x%04X ver 0x%04X (expected magic 0x%04X)\r\n",
+                           fpga_iface_magic(), fpga_iface_version(), FPGA_IFACE_MAGIC);
+                log_puts("  -> FPGA not matched; waiting\r\n");
+            } else {
+                log_puts("  fpga_bus_init failed; retrying\r\n");
+            }
+        }
+        platform_spin_us(100000u);   /* 100 ms */
     }
 
     ////const uint8_t  TEST_EXT   = 0x00;               /* -> SDRAM word 0 */
