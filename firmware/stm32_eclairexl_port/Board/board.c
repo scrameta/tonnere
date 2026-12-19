@@ -91,6 +91,10 @@ void board_periph_init(void)
 {
     board_adc_init();
     board_debug_uart_init();
+    {
+        static const char banner[] = "\r\nTonnere board " BOARD_NAME " boot\r\n";
+        HAL_UART_Transmit(&huart_debug, (uint8_t *)banner, sizeof(banner) - 1u, 100u);
+    }
 #if BOARD_HAS_USB_HS
     board_usb_hs_init();
 #endif

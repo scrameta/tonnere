@@ -17,6 +17,7 @@
 #if BOARD_HAS_USB_HS
 
 HCD_HandleTypeDef hhcd_USB_OTG_HS;
+volatile int board_usb_hs_ok;
 
 static void usb_hs_ulpi_pins(void)
 {
@@ -59,8 +60,11 @@ void board_usb_hs_init(void)
     hhcd_USB_OTG_HS.Init.low_power_enable   = DISABLE;
     hhcd_USB_OTG_HS.Init.vbus_sensing_enable = DISABLE;
     hhcd_USB_OTG_HS.Init.use_external_vbus  = DISABLE;
-    if (HAL_HCD_Init(&hhcd_USB_OTG_HS) != HAL_OK) {
-        Error_Handler();
+    /* Not fatal: without the 60 MHz ULPI clock the core reset times out.
+     * Carry on with OTG_FS only; app_usbx_host logs that HS is missing. */
+    board_usb_hs_ok = (HAL_HCD_Init(&hhcd_USB_OTG_HS) == HAL_OK);
+    if (!board_usb_hs_ok) {
+        HAL_NVIC_DisableIRQ(OTG_HS_IRQn);
     }
 }
 
