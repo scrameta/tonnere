@@ -111,9 +111,9 @@ enum fpga_reg_index {
     REG_JOY23,            /* W: inject joy 2+3 */
     REG_JOY01_PHYS,       /* R: physical joy ports 0+1 */
     REG_JOY23_PHYS,       /* R: physical joy ports 2+3 */
-    /* paddles (W, STM32 ADC values) */
-    REG_PADDLE01,
-    REG_PADDLE23,
+    /* paddles: the live path is the PADDLE_ADC DMA stream below */
+    REG_POT_TRIGGER_SET,  /* W: bits 7:0 OR into POT trigger latches (test) */
+    REG_UNUSED_19,        /* unused, keeps the indices below fixed */
     /* freezer debug (W) */
     REG_FREEZE_ADDR,
     REG_FREEZE_DATA_CTRL,
@@ -253,11 +253,6 @@ enum fpga_sio_index {
 #define JOY_DIR_MASK          0x0fu   /* 4 direction bits */
 #define JOY_TRIGGER_BIT       4       /* within each 5-bit field */
 #define JOY_FIELD_MASK        0x1fu
-
-/* PADDLExx: axis A in bits 7:0, axis B in bits 15:8 */
-#define PADDLE_A_SHIFT        0
-#define PADDLE_B_SHIFT        8
-#define PADDLE_AXIS_MASK      0xffu
 
 /* FREEZE_DATA_CTRL */
 #define FREEZE_DATA_SHIFT     0

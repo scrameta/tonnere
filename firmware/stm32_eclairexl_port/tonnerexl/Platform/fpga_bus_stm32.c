@@ -107,10 +107,6 @@ void fpga_joy_write(int pair, uint16_t a, uint16_t b) {
 uint16_t fpga_joy_phys_read(int pair) {
     return fpga_reg_read(pair ? REG_JOY23_PHYS : REG_JOY01_PHYS);
 }
-void fpga_paddle_write(int pair, uint8_t a, uint8_t b) {
-    uint16_t v = (uint16_t)((uint16_t)a | ((uint16_t)b << PADDLE_B_SHIFT));
-    fpga_reg_write(pair ? REG_PADDLE23 : REG_PADDLE01, v);
-}
 
 /* Manual single-channel writes to the DMA target registers — test only.
  * Not used in the normal path (DMA owns these). Masked to the FPGA's 12 bits. */

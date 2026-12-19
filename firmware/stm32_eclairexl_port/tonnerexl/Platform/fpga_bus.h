@@ -74,7 +74,6 @@ void     fpga_joy_write(int pair /*0=JOY01,1=JOY23*/, uint16_t a_field, uint16_t
 uint16_t fpga_joy_phys_read(int pair /*0=JOY01,1=JOY23*/);   /* physical ports */
 
 /* ---- paddles (analog, from STM32 ADCs) ---- */
-void fpga_paddle_write(int pair /*0=PADDLE01,1=PADDLE23*/, uint8_t axis_a, uint8_t axis_b);
 
 /* ---- physical ADC streams (normally written by DMA; these are for manual
  *      bring-up / test only) ----------------------------------------------

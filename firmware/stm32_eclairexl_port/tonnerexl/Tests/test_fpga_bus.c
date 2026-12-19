@@ -109,11 +109,6 @@ static void test_joy_paddle(void) {
     uint16_t j2 = fake_fpga_get_reg(REG_JOY23);
     CHECK_EQ_U32((j2 >> JOY_A_SHIFT) & JOY_FIELD_MASK, 0x2);
     CHECK_EQ_U32((j2 >> JOY_B_SHIFT) & JOY_FIELD_MASK, 0x4);
-    /* paddles pack two 8-bit axes */
-    fpga_paddle_write(0, 0x12, 0x34);
-    uint16_t pd = fake_fpga_get_reg(REG_PADDLE01);
-    CHECK_EQ_U32(pd & PADDLE_AXIS_MASK, 0x12);
-    CHECK_EQ_U32((pd >> PADDLE_B_SHIFT) & PADDLE_AXIS_MASK, 0x34);
     /* joystick phys read is a separate register from inject */
     fake_fpga_set_reg(REG_JOY01_PHYS, 0x0005);
     CHECK_EQ_U32(fpga_joy_phys_read(0), 0x0005);

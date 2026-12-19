@@ -144,10 +144,6 @@ void fpga_joy_write(int pair, uint16_t a, uint16_t b) {
 uint16_t fpga_joy_phys_read(int pair) {
     return fpga_reg_read(pair ? REG_JOY23_PHYS : REG_JOY01_PHYS);
 }
-void fpga_paddle_write(int pair, uint8_t a, uint8_t b) {
-    uint16_t v = (uint16_t)((uint16_t)a | ((uint16_t)b << PADDLE_B_SHIFT));
-    fpga_reg_write(pair ? REG_PADDLE23 : REG_PADDLE01, v);
-}
 void fpga_paddle_adc_write(unsigned chan, uint16_t value12) {
     if (chan >= FPGA_PADDLE_ADC_COUNT) return;
     fpga_reg_write((enum fpga_reg_index)(REG_PADDLE_ADC0 + chan), (uint16_t)(value12 & 0x0fffu));
