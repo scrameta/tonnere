@@ -431,14 +431,14 @@ void machine_reboot(int mode)
             (void)fpga_atari_write8(0xD500u, 0x00u);
         }
         fpga_core_set_freezer(s_cfg.freezer_enable);
-        /* Cold reset uses CONTROL(5) so Atari 800 mode asserts true 6502
-         * reset_atari instead of ANTIC RNMI. In XL/XE mode also assert
-         * CONTROL(0) for backward compatibility with older bitstreams. */
+        /* Bracket CONTROL(0) reset inside CONTROL(5) cold-reset qualifier so
+         * both XL/XE and 400/800 modes assert hard reset_atari with zero RNMI
+         * glitch on either edge. */
         fpga_core_set_cold_reset(1);
-        if (!s_cfg.atari800_mode) fpga_core_set_reset(1);
+        fpga_core_set_reset(1);
         tx_thread_sleep(2);
+        fpga_core_set_reset(0);
         fpga_core_set_cold_reset(0);
-        if (!s_cfg.atari800_mode) fpga_core_set_reset(0);
     } else {
         fpga_core_set_reset(1);
         tx_thread_sleep(2);

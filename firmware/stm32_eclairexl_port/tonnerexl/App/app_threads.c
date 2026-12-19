@@ -154,10 +154,10 @@ void tonnere_boot_core(void) {
     /* Pulse 6502 reset — these sleeps now really wait (thread context). */
     log_puts("Booting 6502\r\n");
     fpga_core_set_cold_reset(1);
-    if (!machine_get_atari800_mode()) fpga_core_set_reset(1);
+    fpga_core_set_reset(1);
     tx_thread_sleep(10);
+    fpga_core_set_reset(0);
     fpga_core_set_cold_reset(0);
-    if (!machine_get_atari800_mode()) fpga_core_set_reset(0);
     tx_thread_sleep(10);
     fpga_core_set_pause(0);         /* release — Atari runs */
 
