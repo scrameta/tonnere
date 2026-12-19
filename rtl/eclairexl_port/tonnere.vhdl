@@ -107,7 +107,7 @@ entity tonnere is
     ---------------------------------------------------------------------------
     -- Video DAC  (via series resistors into THS7316 video buffer U21)
     ---------------------------------------------------------------------------
-    -- 0.61: [5:1] 5-bit R-2R ladder (5 = MSB), [0] sigma-delta via 287k.
+    -- 0.61: [5:1] 5-bit R-2R ladder (5 = MSB), [0] 3-bit DDR pattern via 287k.
     -- 0.51: [5] = old "H" pin, [4] = old "L" pin (rework wire on GPIO ball),
     --       [3:0] parked on unconnected balls.
     VDAC_R          : out   std_logic_vector(5 downto 0);
@@ -1397,9 +1397,9 @@ PORTA_gen:
     VDAC_B(3 downto 0) <= (others=>'Z');
   end generate;
 
-  -- Board 0.61+: 5-bit R-2R plus a sigma-delta bit for the 3 LSBs.
+  -- Board 0.61+: 5-bit R-2R plus the 3 LSBs as a DDR pattern on bit 0.
   gen_vdac_061 : if BOARD_REV /= 51 generate
-    vdac : entity work.vdac_r2r_sdm
+    vdac : entity work.vdac_r2r_pattern
       port map (
         clk_pattern => CLK_PATTERN,
         rst_n => RESET_N,

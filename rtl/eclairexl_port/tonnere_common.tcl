@@ -21,7 +21,7 @@ set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_boundary_scan
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 4
 
-# Video DAC data pins (0.61: VDAC_x[5:1] R-2R, VDAC_x[0] sigma-delta; 0.51 uses [5:4]).
+# Video DAC data pins (0.61: VDAC_x[5:1] R-2R, VDAC_x[0] 3-bit pattern; 0.51 uses [5:4]).
 set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_R*
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_R*
 set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_R*
@@ -181,7 +181,7 @@ set_global_assignment -name VHDL_FILE i2smaster.vhdl
 set_global_assignment -name VHDL_FILE ddr_pattern_gen.vhd
 set_global_assignment -name VHDL_FILE fsmc_adaptor.vhdl
 set_global_assignment -name VHDL_FILE sdm_dac_video.vhd
-set_global_assignment -name VHDL_FILE vdac_r2r_sdm.vhd
+set_global_assignment -name VHDL_FILE vdac_r2r_pattern.vhd
 set_global_assignment -name SDC_FILE tonnere.sdc
 set_global_assignment -name VHDL_FILE tonnere.vhdl
 set_global_assignment -name QIP_FILE pll_video.qip
