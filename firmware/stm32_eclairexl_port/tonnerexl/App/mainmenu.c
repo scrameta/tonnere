@@ -16,6 +16,7 @@
 #include "simplefile.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 /* Shared scratch SimpleFile buffer for file_selector() / cartridge loading.
@@ -397,11 +398,12 @@ int mainmenu_devices(void)
  * ========================================================================= */
 
 struct settings_menu_data {
-    int exit_result;   /* first field so shared reboot actions can write it */
-    int video_mode;
-    int tv_pal;
-    int scanlines;
-    int csync;
+    int  exit_result;   /* first field so shared reboot actions can write it */
+    int  video_mode;
+    int  tv_pal;
+    int  scanlines;
+    int  csync;
+    char status_msg[38];
 };
 
 static void settings_sync_video(struct settings_menu_data *d)
@@ -483,9 +485,11 @@ static int menu_act_system(void *menu_data, struct menu_input *in, void *user_da
 
 static void menu_print_profile(void *menu_data, void *user_data)
 {
+    int p = profile_active();
     (void)menu_data;
     (void)user_data;
-    console_printf("Profile:%d", profile_active());
+    console_printf("Profile:%d (%s)", p,
+                   profile_slot_valid(p) ? "saved" : "empty");
 }
 
 static void settings_load_profile(struct settings_menu_data *d, int p)
@@ -493,6 +497,9 @@ static void settings_load_profile(struct settings_menu_data *d, int p)
     profile_set_active(p);
     if (profile_load_flash(p, 1) == 0) {
         settings_sync_video(d);
+        snprintf(d->status_msg, sizeof(d->status_msg), "Loaded Profile %d", p);
+    } else {
+        snprintf(d->status_msg, sizeof(d->status_msg), "Profile %d is empty", p);
     }
 }
 
@@ -506,6 +513,9 @@ static int menu_act_profile(void *menu_data, struct menu_input *in, void *user_d
     if (p > PROFILE_MAX) p = PROFILE_MAX;
     profile_set_active(p);
 
+    if (in->x != 0) {
+        d->status_msg[0] = '\0';
+    }
     if (in->fire) {
         settings_load_profile(d, p);
     }
@@ -521,7 +531,7 @@ static void menu_print_rom(void *menu_data, void *user_data)
 
 static int menu_act_rom(void *menu_data, struct menu_input *in, void *user_data)
 {
-    (void)menu_data;
+    struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
     (void)in;
     (void)user_data;
 
@@ -534,8 +544,22 @@ static int menu_act_rom(void *menu_data, struct menu_input *in, void *user_data)
     file_selector_filter = filter_specified;
     file_selector(f);
     if (file_name(f)[0] != '\0') {
-        (void)profile_load_rom_file(f);
+        enum profile_rom_kind kind = profile_load_rom_file(f);
         file_close(f);
+        switch (kind) {
+        case ROM_KIND_OS:
+            snprintf(d->status_msg, sizeof(d->status_msg), "Loaded OS ROM");
+            break;
+        case ROM_KIND_BASIC:
+            snprintf(d->status_msg, sizeof(d->status_msg), "Loaded BASIC ROM");
+            break;
+        case ROM_KIND_FREEZER:
+            snprintf(d->status_msg, sizeof(d->status_msg), "Loaded Freezer ROM");
+            break;
+        default:
+            snprintf(d->status_msg, sizeof(d->status_msg), "Invalid ROM size!");
+            break;
+        }
     }
     return 0;
 }
@@ -659,24 +683,33 @@ static int menu_act_apply_video(void *menu_data, struct menu_input *in, void *us
 
 static int menu_act_save_flash(void *menu_data, struct menu_input *in, void *user_data)
 {
-    (void)menu_data;
+    struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
+    int p = profile_active();
     (void)in;
     (void)user_data;
 
     console_clear();
     console_goto(0, 0);
-    console_printf("Flashing Profile %d...\r\nDO NOT POWER OFF", profile_active());
+    console_printf("Flashing Profile %d...\r\nDO NOT POWER OFF", p);
     console_flush();
-    (void)profile_save_flash(profile_active());
+    if (profile_save_flash(p) == 0) {
+        snprintf(d->status_msg, sizeof(d->status_msg), "Saved Profile %d", p);
+    } else {
+        snprintf(d->status_msg, sizeof(d->status_msg), "Flash save failed!");
+    }
     return 0;
 }
 
 static int menu_act_save_sd(void *menu_data, struct menu_input *in, void *user_data)
 {
-    (void)menu_data;
+    struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
     (void)in;
     (void)user_data;
-    (void)profile_save_sd();
+    if (profile_save_sd() == 0) {
+        snprintf(d->status_msg, sizeof(d->status_msg), "Saved /TONNERE.CFG");
+    } else {
+        snprintf(d->status_msg, sizeof(d->status_msg), "SD save failed!");
+    }
     return 0;
 }
 
@@ -703,6 +736,11 @@ static int menu_act_flash_pack(void *menu_data, struct menu_input *in, void *use
         file_close(f);
         if (n > 0) {
             settings_load_profile(d, profile_active());
+            snprintf(d->status_msg, sizeof(d->status_msg), "Flashed %d slot(s)", n);
+        } else if (n == 0) {
+            snprintf(d->status_msg, sizeof(d->status_msg), "Pack has no slots");
+        } else {
+            snprintf(d->status_msg, sizeof(d->status_msg), "Pack invalid / bad CRC!");
         }
     }
     return 0;
@@ -719,8 +757,12 @@ static int menu_act_warm_reboot(void *menu_data, struct menu_input *in, void *us
 
 static void menu_print_status(void *menu_data, void *user_data)
 {
-    (void)menu_data;
+    struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
     (void)user_data;
+    if (d && d->status_msg[0] != '\0') {
+        console_printf("%s", d->status_msg);
+        return;
+    }
     console_printf("TonnereXL v%04X %s P%d",
                    (unsigned)fpga_iface_version(),
                    sd_media_is_mounted() ? "SD" : "No SD",
@@ -800,8 +842,10 @@ int mainmenu_settings(void)
         { menu_print_status, { .val = 0 }, 0, MENU_FLAG_FINAL }
     };
     struct settings_menu_data data;
+    memset(&data, 0, sizeof(data));
     data.exit_result = MAINMENU_RES_RESUME;
     settings_sync_video(&data);
+    profile_invalidate_slot_cache();
 
     (void)display_menu("Settings", entries, menu_settings_hotkeys, &data);
     return data.exit_result;

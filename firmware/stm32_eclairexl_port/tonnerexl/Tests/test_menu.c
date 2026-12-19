@@ -1018,6 +1018,33 @@ static void test_profile_flash_pack(void)
 
     /* Slot 4 remained blank */
     CHECK(profile_load_flash(4, 0) != 0);
+    CHECK_EQ_U32((unsigned)profile_slot_valid(1), 1u);
+    CHECK_EQ_U32((unsigned)profile_slot_valid(2), 1u);
+    CHECK_EQ_U32((unsigned)profile_slot_valid(3), 1u);
+    CHECK_EQ_U32((unsigned)profile_slot_valid(4), 0u);
+
+    /* F12 UI feedback: selecting empty Profile 4 and pressing Fire shows
+     * "Profile:4 (empty)" and "Profile 4 is empty" on the menu screen. */
+    profile_set_active(4);
+    const struct menu_input empty_evs[] = {
+        { 0, 0, 1, 0, 0 },  /* Fire on Profile 4 (row 0) */
+        { 0, 0, 0, 1, 0 },  /* Escape */
+    };
+    run_events(empty_evs, (unsigned)(sizeof(empty_evs) / sizeof(empty_evs[0])));
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_RESUME);
+    CHECK(screen_has("Profile:4 (empty)"));
+    CHECK(screen_has("Profile 4 is empty"));
+
+    /* Selecting saved Profile 1 via hotkey '1' shows "Profile:1 (saved)" and
+     * "Loaded Profile 1". */
+    const struct menu_input load_evs[] = {
+        { 0, 0, 0, 0, '1' },
+        { 0, 0, 0, 1, 0 },
+    };
+    run_events(load_evs, (unsigned)(sizeof(load_evs) / sizeof(load_evs[0])));
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_RESUME);
+    CHECK(screen_has("Profile:1 (saved)"));
+    CHECK(screen_has("Loaded Profile 1"));
 
     unmount();
     free(f);

@@ -78,14 +78,15 @@ static uint8_t s_chunk[ROM_CHUNK_BYTES];
 #endif
 static uint8_t s_prof_file_mem[PROF_FILE_SLOT] __attribute__((aligned(8)));
 
-static int  s_active_profile = 1;
-static int  s_os_loaded;
-static int  s_basic_loaded;
-static int  s_freezer_loaded;
-static int  s_freezer_dirty;
-static char s_os_name[ROM_NAME_MAX];
-static char s_basic_name[ROM_NAME_MAX];
-static char s_freezer_name[ROM_NAME_MAX];
+static int    s_active_profile = 1;
+static int8_t s_slot_valid[PROFILE_COUNT] = { -1, -1, -1, -1 };
+static int    s_os_loaded;
+static int    s_basic_loaded;
+static int    s_freezer_loaded;
+static int    s_freezer_dirty;
+static char   s_os_name[ROM_NAME_MAX];
+static char   s_basic_name[ROM_NAME_MAX];
+static char   s_freezer_name[ROM_NAME_MAX];
 
 /* ---- IEEE CRC-32 (bitwise, zero table RAM) ---- */
 
@@ -238,9 +239,17 @@ static int stream_file_to_sdram(struct SimpleFile *f, uint32_t phys_word,
 
 /* ---- public state ---- */
 
+void profile_invalidate_slot_cache(void)
+{
+    for (int i = 0; i < PROFILE_COUNT; i++) {
+        s_slot_valid[i] = -1;
+    }
+}
+
 void profiles_init(void)
 {
     s_active_profile = 1;
+    profile_invalidate_slot_cache();
     s_os_loaded      = 0;
     s_basic_loaded   = 0;
     s_freezer_loaded = 0;
@@ -411,19 +420,34 @@ static int save_freezer_to_flash(void)
 
 /* ---- Profile flash load / save ---- */
 
+int profile_slot_valid(int profile)
+{
+    if (profile < PROFILE_MIN || profile > PROFILE_MAX) return 0;
+    int idx = profile - 1;
+    if (s_slot_valid[idx] < 0) {
+        struct profile_flash_hdr hdr;
+        int slot = FLASH_SLOT_PROFILE_1 + idx;
+        s_slot_valid[idx] = (read_valid_profile_hdr(slot, &hdr) == 0) ? 1 : 0;
+    }
+    return (s_slot_valid[idx] > 0) ? 1 : 0;
+}
+
 int profile_load_flash(int profile, int apply_video)
 {
     if (profile < PROFILE_MIN || profile > PROFILE_MAX) return -1;
-    int slot = FLASH_SLOT_PROFILE_1 + (profile - 1);
+    int idx  = profile - 1;
+    int slot = FLASH_SLOT_PROFILE_1 + idx;
 
     struct profile_flash_hdr hdr;
     if (read_valid_profile_hdr(slot, &hdr) != 0) {
+        s_slot_valid[idx] = 0;
         if (!s_freezer_loaded) {
             (void)load_freezer_from_flash();
         }
         log_printf("profile: slot %d empty/invalid\r\n", profile);
         return -1;
     }
+    s_slot_valid[idx] = 1;
 
     s_active_profile = profile;
 
@@ -467,7 +491,8 @@ int profile_load_flash(int profile, int apply_video)
 int profile_save_flash(int profile)
 {
     if (profile < PROFILE_MIN || profile > PROFILE_MAX) return -1;
-    int slot = FLASH_SLOT_PROFILE_1 + (profile - 1);
+    int idx  = profile - 1;
+    int slot = FLASH_SLOT_PROFILE_1 + idx;
 
     /* Preserve any ROMs already stored in this profile slot if the user hasn't
      * loaded a replacement into SDRAM yet, using SDRAM itself as staging so we
@@ -526,6 +551,7 @@ int profile_save_flash(int profile)
     }
     hdr.crc32 = crc32_final(crc);
 
+    s_slot_valid[idx] = -1;
     if (platform_flash_erase(slot) != 0) return -1;
     if (platform_flash_write(slot, 0u, &hdr, sizeof(hdr)) != 0) return -1;
     if (save_basic && stream_sdram_to_flash(ROM_BASIC_PHYS_WORD, slot,
@@ -541,6 +567,7 @@ int profile_save_flash(int profile)
         (void)save_freezer_to_flash();
     }
 
+    s_slot_valid[idx] = 1;
     s_active_profile = profile;
     log_printf("profile: saved P%d to flash (flags=%02X)\r\n",
                profile, (unsigned)hdr.flags);
@@ -906,6 +933,9 @@ int profile_flash_pack_file(struct SimpleFile *f)
     for (int slot = 0; slot < FLASH_SLOT_COUNT; slot++) {
         if (!slot_present[slot]) continue;
         uint32_t base = (uint32_t)slot * PROFILE_PACK_SLOT_BYTES;
+        if (slot >= FLASH_SLOT_PROFILE_1) {
+            s_slot_valid[slot - FLASH_SLOT_PROFILE_1] = -1;
+        }
         if (platform_flash_erase(slot) != 0) {
             log_printf("profile: pack erase failed on slot %d\r\n", slot);
             return -1;
@@ -929,6 +959,7 @@ int profile_flash_pack_file(struct SimpleFile *f)
                     return -1;
                 }
             }
+            s_slot_valid[slot - FLASH_SLOT_PROFILE_1] = 1;
         }
         flashed++;
     }

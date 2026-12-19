@@ -59,6 +59,10 @@ void profiles_init(void);
 int  profile_active(void);
 void profile_set_active(int profile);
 
+/* Cached check (1 = valid saved profile in flash, 0 = empty/corrupt). */
+int  profile_slot_valid(int profile);
+void profile_invalidate_slot_cache(void);
+
 /* Human-readable summary of last loaded OS/ROM name for the F12 ROM: entry. */
 const char *profile_rom_name(void);
 int         profile_has_os_rom(void);
