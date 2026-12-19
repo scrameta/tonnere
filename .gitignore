@@ -7,3 +7,8 @@ keyboard/production/backups
 *.FCBak
 firmware/stm32_eclairexl_port/tonnerexl/host/build/
 firmware/stm32_eclairexl_port/build/
+keyboard/Badge/Badge-backups
+*.lck
+*.af~lock~
+.vscode
+BadgeLights-backups
