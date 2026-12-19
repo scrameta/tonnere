@@ -273,7 +273,7 @@ ULONG                   endpoint_bInterval;
     /* Check if device connected to hub  */
     if (endpoint->ux_endpoint_device->ux_device_parent != NULL)
     {
-      HAL_HCD_HC_SetHubInfo(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,
+      _ux_hcd_stm32_hub_info_set(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,  /* Tonnere: clears stale split state */
                             endpoint->ux_endpoint_device->ux_device_parent->ux_device_address,
                             endpoint->ux_endpoint_device->ux_device_port_location);
     }

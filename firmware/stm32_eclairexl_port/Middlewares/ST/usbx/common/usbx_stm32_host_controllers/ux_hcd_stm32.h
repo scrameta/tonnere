@@ -198,9 +198,57 @@ typedef struct
     volatile ULONG  urb_notready;
     volatile ULONG  urb_error;
     volatile ULONG  urb_stall;
+    volatile ULONG  rearm;
 } UX_HCD_STM32_DIAG;
 extern UX_HCD_STM32_DIAG ux_hcd_stm32_diag[2];
 #define UX_HCD_STM32_DIAG_IDX(h)  (((h) -> Instance == USB_OTG_FS) ? 0 : 1)
+
+/* Tonnere: forget any split state left on a channel by an aborted or
+   timed-out transfer. HAL only clears do_csplit when a complete-split
+   finishes, so after an abort the next SETUP went out as a CSPLIT with no
+   matching SSPLIT and the request hung until the 10 s control timeout.  */
+static inline VOID _ux_hcd_stm32_split_reset(HCD_HandleTypeDef *h, UINT ch)
+{
+USB_OTG_HostChannelTypeDef *hc = (USB_OTG_HostChannelTypeDef *)
+        ((uint32_t) h -> Instance + USB_OTG_HOST_CHANNEL_BASE + ch * USB_OTG_HOST_CHANNEL_SIZE);
+
+    h -> hc[ch].do_csplit = 0U;
+    h -> hc[ch].ErrCnt = 0U;
+    h -> hc[ch].NyetErrCnt = 0U;
+    hc -> HCSPLT &= ~USB_OTG_HCSPLT_COMPLSPLT;
+}
+
+static inline VOID _ux_hcd_stm32_hub_info_set(HCD_HandleTypeDef *h, UINT ch, UCHAR hub_addr, UCHAR port)
+{
+    _ux_hcd_stm32_split_reset(h, ch);
+    (void) HAL_HCD_HC_SetHubInfo(h, (uint8_t) ch, hub_addr, port);
+}
+
+/* Tonnere: a control channel the core has disabled with nothing pending
+   while HAL still waits on it (armed-but-idle, or halted-and-not-ready).
+   Seen after transaction errors and with splits behind the HS hub; the
+   request would otherwise sit until the 10 s control timeout.  */
+static inline UINT _ux_hcd_stm32_channel_lost(HCD_HandleTypeDef *h, UINT ch)
+{
+USB_OTG_HostChannelTypeDef *hc = (USB_OTG_HostChannelTypeDef *)
+        ((uint32_t) h -> Instance + USB_OTG_HOST_CHANNEL_BASE + ch * USB_OTG_HOST_CHANNEL_SIZE);
+
+    if ((hc -> HCCHAR & USB_OTG_HCCHAR_CHENA) != 0U || hc -> HCINT != 0U)
+        return(0);
+    return(((h -> hc[ch].state == HC_IDLE) && (h -> hc[ch].urb_state == URB_IDLE)) ||
+           ((h -> hc[ch].state == HC_HALTED) && (h -> hc[ch].urb_state == URB_NOTREADY)));
+}
+
+/* Replay the channel's last transaction from scratch (fresh SSPLIT if it is
+   behind a TT). HAL keeps buffer, length, PID and direction in hc[].  */
+static inline VOID _ux_hcd_stm32_channel_rearm(HCD_HandleTypeDef *h, UINT ch)
+{
+    ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(h)].rearm++;
+    _ux_hcd_stm32_split_reset(h, ch);
+    h -> hc[ch].state = HC_IDLE;
+    h -> hc[ch].urb_state = URB_IDLE;
+    (void) USB_HC_StartXfer(h -> Instance, &h -> hc[ch], (uint8_t) h -> Init.dma_enable);
+}
 
 #define USBH_PID_SETUP                            0U
 #define USBH_PID_DATA                             1U

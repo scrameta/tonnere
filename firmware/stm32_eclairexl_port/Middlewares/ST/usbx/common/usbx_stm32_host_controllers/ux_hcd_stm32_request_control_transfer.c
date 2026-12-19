@@ -66,6 +66,40 @@ USB_OTG_HostChannelTypeDef  *hc = (USB_OTG_HostChannelTypeDef *)
                hc -> HCCHAR, hc -> HCSPLT, hc -> HCINT, hc -> HCINTMSK, hc -> HCTSIZ);
 }
 
+/* Tonnere: wait for a control phase in 20 ms slices. If the channel is found
+   lost twice in a row, replay the transaction instead of waiting out the
+   full control timeout.  */
+static UINT _ux_hcd_stm32_ctrl_wait(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed, UX_TRANSFER *transfer_request)
+{
+UINT    status;
+ULONG   waited = 0;
+UINT    lost = 0;
+UX_INTERRUPT_SAVE_AREA
+
+    for (;;)
+    {
+        status = _ux_host_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, UX_MS_TO_TICK_NON_ZERO(20));
+        if (status == UX_SUCCESS)
+            return(status);
+        waited += 20;
+        if (waited >= UX_CONTROL_TRANSFER_TIMEOUT)
+            return(status);
+
+        UX_DISABLE
+        if (_ux_hcd_stm32_channel_lost(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel))
+        {
+            if (++lost >= 2U)
+            {
+                lost = 0;
+                _ux_hcd_stm32_channel_rearm(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+            }
+        }
+        else
+            lost = 0;
+        UX_RESTORE
+    }
+}
+
 /**************************************************************************/
 /*                                                                        */
 /*  FUNCTION                                               RELEASE        */
@@ -276,7 +310,7 @@ UX_HCD_STM32_ED         *ed;
         return(UX_MEMORY_INSUFFICIENT);
 
     /* Wait for the completion of the transfer request.  */
-    status =  _ux_host_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+    status =  _ux_hcd_stm32_ctrl_wait(hcd_stm32, ed, transfer_request);  /* Tonnere */
 
     /* Free the setup request resources.  */
     _ux_utility_memory_free(ed -> ux_stm32_ed_setup);
@@ -317,7 +351,7 @@ UX_HCD_STM32_ED         *ed;
         _ux_hcd_stm32_request_control_data(hcd_stm32, ed, endpoint, transfer_request);
 
         /* Wait for the completion of the transfer request.  */
-        status =  _ux_host_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+        status =  _ux_hcd_stm32_ctrl_wait(hcd_stm32, ed, transfer_request);  /* Tonnere */
 
         /* If the semaphore did not succeed we probably have a time out.  */
         if (status != UX_SUCCESS)
@@ -358,7 +392,7 @@ UX_HCD_STM32_ED         *ed;
     _ux_hcd_stm32_request_control_status(hcd_stm32, ed, endpoint, transfer_request);
 
     /* Wait for the completion of the transfer request.  */
-    status =  _ux_host_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, UX_MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
+    status =  _ux_hcd_stm32_ctrl_wait(hcd_stm32, ed, transfer_request);  /* Tonnere */
 
     /* Restore the original transfer parameter.  */
     transfer_request -> ux_transfer_request_requested_length = ed -> ux_stm32_ed_saved_length;
@@ -450,7 +484,7 @@ UCHAR                   *setup_request;
     /* Check if device connected to hub  */
     if (endpoint->ux_endpoint_device->ux_device_parent != NULL)
     {
-      HAL_HCD_HC_SetHubInfo(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,
+      _ux_hcd_stm32_hub_info_set(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,  /* Tonnere: clears stale split state */
                             endpoint->ux_endpoint_device->ux_device_parent->ux_device_address,
                             endpoint->ux_endpoint_device->ux_device_port_location);
     }
@@ -484,7 +518,7 @@ static inline VOID _ux_hcd_stm32_request_control_data(UX_HCD_STM32 *hcd_stm32,
         /* Check if device connected to hub  */
         if (endpoint->ux_endpoint_device->ux_device_parent != NULL)
         {
-          HAL_HCD_HC_SetHubInfo(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,
+          _ux_hcd_stm32_hub_info_set(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,  /* Tonnere: clears stale split state */
                                 endpoint->ux_endpoint_device->ux_device_parent->ux_device_address,
                                 endpoint->ux_endpoint_device->ux_device_port_location);
         }
@@ -557,7 +591,7 @@ static inline VOID _ux_hcd_stm32_request_control_status(UX_HCD_STM32 *hcd_stm32,
     /* Check if device connected to hub  */
     if (endpoint->ux_endpoint_device->ux_device_parent != NULL)
     {
-      HAL_HCD_HC_SetHubInfo(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,
+      _ux_hcd_stm32_hub_info_set(hcd_stm32->hcd_handle, ed->ux_stm32_ed_channel,  /* Tonnere: clears stale split state */
                             endpoint->ux_endpoint_device->ux_device_parent->ux_device_address,
                             endpoint->ux_endpoint_device->ux_device_port_location);
     }

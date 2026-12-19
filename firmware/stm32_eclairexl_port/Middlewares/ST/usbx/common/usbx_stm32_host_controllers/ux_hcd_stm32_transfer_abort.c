@@ -109,6 +109,9 @@ UX_INTERRUPT_SAVE_AREA
     /* Halt the host channel.  */
     HAL_HCD_HC_Halt(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
 
+    /* Tonnere: do not carry a half-done split into the next transfer.  */
+    _ux_hcd_stm32_split_reset(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+
     /* Save the transfer status in the ED.  */
     ed -> ux_stm32_ed_status = UX_HCD_STM32_ED_STATUS_ABORTED;
 
