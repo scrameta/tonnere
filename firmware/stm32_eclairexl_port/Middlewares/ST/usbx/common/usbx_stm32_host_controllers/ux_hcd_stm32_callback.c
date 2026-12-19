@@ -334,6 +334,19 @@ UX_TRANSFER         *transfer_request;
                                          transfer_request -> ux_transfer_request_data_pointer,
                                          transfer_request -> ux_transfer_request_requested_length, 0);
             }
+            /* Tonnere: after a transaction error (ErrCnt 1..2) HAL has
+               already re-enabled the channel itself. Resubmitting on top of
+               that double-arms the channel; with splits through the HS hub
+               it then halts with no status and the control transfer hangs
+               until the 10 s timeout (re-plug with the pad connected).
+               HAL's re-enable is only complete when no FIFO data is needed:
+               a complete-split or a zero-length packet. Otherwise keep the
+               original resubmit, which reloads the FIFO.  */
+            else if ((hhcd -> hc[chnum].ErrCnt != 0U) &&
+                     ((hhcd -> hc[chnum].do_csplit == 1U) ||
+                      (transfer_request -> ux_transfer_request_packet_length == 0U)))
+            {
+            }
             /* Check if we need to retry the transfer by checking the status.  */
             else if ((ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_SETUP) ||
                 (ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_DATA_OUT) ||

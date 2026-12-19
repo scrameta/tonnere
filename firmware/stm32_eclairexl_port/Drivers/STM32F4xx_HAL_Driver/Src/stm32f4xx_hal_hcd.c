@@ -1446,7 +1446,12 @@ static void HCD_HC_IN_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
         if (hhcd->hc[chnum].ep_type == EP_TYPE_INTR)
         {
           hhcd->hc[chnum].NyetErrCnt++;
-          if (hhcd->hc[chnum].NyetErrCnt > 2U)
+          /* Tonnere: was > 2U. The USBX port issues the first complete-split
+             one microframe after the start-split ACK, which is always too
+             early (NYET), and a low-speed transaction can take the TT longer
+             still. Giving up early discards a report the device has already
+             sent (seen as stuck/repeating keys), so allow a few more.  */
+          if (hhcd->hc[chnum].NyetErrCnt > 5U)
           {
             hhcd->hc[chnum].NyetErrCnt = 0U;
             hhcd->hc[chnum].do_csplit = 0U;
