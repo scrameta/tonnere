@@ -68,6 +68,8 @@ volatile UCHAR             keyboard_attached;
 /* USER CODE BEGIN PFP */
 static UINT usb_host_change_cb(ULONG event, UX_HOST_CLASS *host_class, VOID *instance);
 void  hid_keyboard_thread_entry(ULONG arg);
+static void usb_error_cb(UINT system_level, UINT system_context, UINT error_code);
+static void usb_diag_thread_entry(ULONG arg);
 
 /* USER CODE END PFP */
 /**
@@ -104,6 +106,10 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
     }
 
     /* Initialise the USBX host stack with the change callback. */
+    /* USBX errors are only recorded here (may run in IRQ context); the
+     * usb_diag thread prints them. */
+    ux_utility_error_callback_register(usb_error_cb);
+
     if (ux_host_stack_initialize(usb_host_change_cb) != UX_SUCCESS) {
         return UX_ERROR;
     }
@@ -181,6 +187,20 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
             return UX_ERROR;
     }
 
+    {
+        /* Bring-up aid: prints USB controller counters and USBX errors to
+         * the debug UART whenever they change. */
+        static TX_THREAD usb_diag_thread;
+        VOID *diag_stack;
+        /* Not fatal: USB works without it. */
+        if (tx_byte_allocate(byte_pool, &diag_stack, 1024, TX_NO_WAIT) != TX_SUCCESS ||
+            tx_thread_create(&usb_diag_thread, "usb_diag",
+                             usb_diag_thread_entry, 0,
+                             diag_stack, 1024,
+                             PRIO_MENU, PRIO_MENU, TX_NO_TIME_SLICE, TX_AUTO_START) != TX_SUCCESS)
+            log_printf("USB: diag thread not started (no memory)\r\n");
+    }
+
     /* Bring up the OTG FS hardware via HAL. */
     log_printf("USB: host HCD start\r\n");
     HAL_HCD_Start(&hhcd_USB_OTG_FS);
@@ -202,6 +222,26 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
 static UINT usb_host_change_cb(ULONG event, UX_HOST_CLASS *host_class, VOID *instance)
 {
     (void)host_class;
+
+    if ((event == UX_DEVICE_CONNECTION || event == UX_DEVICE_DISCONNECTION) && instance != UX_NULL) {
+        UX_DEVICE *dev = (UX_DEVICE *)instance;
+        UX_HCD    *hcd = UX_DEVICE_HCD_GET(dev);
+        static const char *const spd[] = { "?", "LS", "FS", "HS" };
+        ULONG s = dev->ux_device_speed;
+        log_printf("USB: %s %s on %s: addr=%lu %s vid=%04X pid=%04X class=%02X "
+                   "parent=%lu port=%lu\r\n",
+                   event == UX_DEVICE_CONNECTION ? "connect" : "disconnect",
+                   (s == UX_LOW_SPEED_DEVICE) ? spd[1] : (s == UX_FULL_SPEED_DEVICE) ? spd[2] :
+                   (s == UX_HIGH_SPEED_DEVICE) ? spd[3] : spd[0],
+                   (hcd != UX_NULL && hcd->ux_hcd_io == USB_OTG_FS_PERIPH_BASE) ? "FS" : "HS",
+                   dev->ux_device_address,
+                   (dev->ux_device_descriptor.bDeviceClass == 0x09) ? "(hub)" : "",
+                   (unsigned)dev->ux_device_descriptor.idVendor,
+                   (unsigned)dev->ux_device_descriptor.idProduct,
+                   (unsigned)dev->ux_device_descriptor.bDeviceClass,
+                   dev->ux_device_parent ? dev->ux_device_parent->ux_device_address : 0UL,
+                   dev->ux_device_port_location);
+    }
 
     if (event == UX_DEVICE_INSERTION) {
         log_printf("USB: device attached (pool free=%lu)\r\n",
@@ -230,6 +270,78 @@ static UINT usb_host_change_cb(ULONG event, UX_HOST_CLASS *host_class, VOID *ins
     }
 
     return UX_SUCCESS;
+}
+
+/* ---- USB bring-up diagnostics ------------------------------------------ */
+/* USBX error codes recorded by usb_error_cb, printed by usb_diag_thread. */
+#define USB_ERR_RING 16u
+static struct { UINT level, context, code; } usb_err_ring[USB_ERR_RING];
+static volatile ULONG usb_err_head;
+
+static void usb_error_cb(UINT system_level, UINT system_context, UINT error_code)
+{
+    ULONG i = usb_err_head;
+    usb_err_ring[i % USB_ERR_RING].level   = system_level;
+    usb_err_ring[i % USB_ERR_RING].context = system_context;
+    usb_err_ring[i % USB_ERR_RING].code    = error_code;
+    usb_err_head = i + 1u;
+}
+
+/* Hub interrupt-endpoint completions, counted in the USBX hub class. */
+extern int transfer_complete_count;
+extern volatile int tc_last_completion_code;
+
+static void usb_diag_thread_entry(ULONG arg)
+{
+    (void)arg;
+    UX_HCD_STM32_DIAG last[2];
+    int   last_hub = -1;
+    ULONG err_tail = 0;
+    memset(last, 0, sizeof last);
+
+    for (ULONG tick = 0;; tick++) {
+        tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 2u);
+
+        while (err_tail != usb_err_head) {
+            if (usb_err_head - err_tail > USB_ERR_RING)
+                err_tail = usb_err_head - USB_ERR_RING;
+            log_printf("USB: error level=%u context=%u code=0x%02X\r\n",
+                       usb_err_ring[err_tail % USB_ERR_RING].level,
+                       usb_err_ring[err_tail % USB_ERR_RING].context,
+                       usb_err_ring[err_tail % USB_ERR_RING].code);
+            err_tail++;
+        }
+
+        /* Polling (periodic submits / NAKs) changes the counters every few
+         * ms, so only print for the first 30 s after boot, or on a
+         * connect/disconnect/error/stall change after that. */
+        for (int c = 0; c < 2; c++) {
+            UX_HCD_STM32_DIAG now = ux_hcd_stm32_diag[c];
+            int event = now.connect != last[c].connect || now.disconnect != last[c].disconnect ||
+                        now.urb_error != last[c].urb_error || now.urb_stall != last[c].urb_stall;
+            int busy  = memcmp(&now, &last[c], sizeof now) != 0;
+            if (event || (busy && tick < 60u)) {
+                ULONG hprt = 0;
+#if BOARD_HAS_USB_HS
+                if (c == 1 && board_usb_hs_ok)
+                    hprt = *(volatile uint32_t *)(USB_OTG_HS_PERIPH_BASE + USB_OTG_HOST_PORT_BASE);
+#endif
+                if (c == 0)
+                    hprt = *(volatile uint32_t *)(USB_OTG_FS_PERIPH_BASE + USB_OTG_HOST_PORT_BASE);
+                log_printf("USBdiag %s: hprt=%08lX conn=%lu disc=%lu per=%lu done=%lu "
+                           "nrdy=%lu err=%lu stall=%lu\r\n",
+                           c ? "HS" : "FS", hprt, now.connect, now.disconnect,
+                           now.periodic_submit, now.urb_done, now.urb_notready,
+                           now.urb_error, now.urb_stall);
+                last[c] = now;
+            }
+        }
+        if (transfer_complete_count != last_hub) {
+            log_printf("USBdiag hub-irq: count=%d last_cc=0x%02X\r\n",
+                       transfer_complete_count, (unsigned)tc_last_completion_code);
+            last_hub = transfer_complete_count;
+        }
+    }
 }
 
 /* USER CODE END 1 */
