@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+PACK="${1:-./PROFILES.BIN}"
+dfu-util -a 0 -s 0x08060000:leave -D "$PACK"

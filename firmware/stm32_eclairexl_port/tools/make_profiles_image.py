@@ -129,7 +129,19 @@ def build_freezer_slot(path: Path) -> bytes:
     return slot + (b"\xFF" * (SLOT_SIZE - len(slot)))
 
 
-def build_profile_slot(cfg: dict, base_dir: Path) -> bytes:
+def resolve_rom_path(rel_or_abs: str, search_dirs: list[Path]) -> Path:
+    p = Path(rel_or_abs)
+    if p.is_absolute():
+        return p
+    for base in search_dirs:
+        cand = (base / p).resolve()
+        if cand.is_file():
+            return cand
+    searched = ", ".join(str(d) for d in search_dirs)
+    raise SystemExit(f"ROM file not found: {rel_or_abs!r} (searched: {searched})")
+
+
+def build_profile_slot(cfg: dict, search_dirs: list[Path]) -> bytes:
     cpu_turbo = clamp_cpu_turbo(int(cfg.get("cpu_turbo", 1)))
     cpu_vblank = 1 if cfg.get("cpu_vblank", False) else 0
     drive_turbo = max(0, min(7, int(cfg.get("drive_turbo", 0))))
@@ -152,7 +164,7 @@ def build_profile_slot(cfg: dict, base_dir: Path) -> bytes:
     basic_rom = b""
     basic_name = ""
     if cfg.get("basic_rom"):
-        p = (base_dir / cfg["basic_rom"]).resolve()
+        p = resolve_rom_path(cfg["basic_rom"], search_dirs)
         basic_rom = load_basic_rom(p)
         basic_name = p.name
         flags |= PROF_FLAG_HAS_BASIC
@@ -160,7 +172,7 @@ def build_profile_slot(cfg: dict, base_dir: Path) -> bytes:
     os_rom = b""
     os_name = ""
     if cfg.get("os_rom"):
-        p = (base_dir / cfg["os_rom"]).resolve()
+        p = resolve_rom_path(cfg["os_rom"], search_dirs)
         os_rom = load_os_rom(p)
         os_name = p.name
         flags |= PROF_FLAG_HAS_OS
@@ -281,6 +293,8 @@ def verify_pack(path: Path) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build MegaXE / TonnereXL flashable ROM & profile pack")
     ap.add_argument("--config", type=Path, help="JSON config describing freezer & profiles 1..4")
+    ap.add_argument("--roms-dir", type=Path,
+                    help="Base directory for relative ROM paths (default: JSON dir, then CWD)")
     ap.add_argument("--freezer", type=Path, help="64 KB Turbo Freezer ROM (overrides config)")
     ap.add_argument("--out", "-o", type=Path, default=Path("PROFILES.BIN"),
                     help="Output 640 KB pack binary (default: PROFILES.BIN)")
@@ -297,15 +311,19 @@ def main() -> int:
         return verify_pack(args.verify)
 
     cfg = {}
-    base_dir = Path.cwd()
+    search_dirs: list[Path] = []
+    if args.roms_dir:
+        search_dirs.append(args.roms_dir.resolve())
     if args.config:
         cfg = json.loads(args.config.read_text(encoding="utf-8"))
-        base_dir = args.config.resolve().parent
+        search_dirs.append(args.config.resolve().parent)
+    if Path.cwd().resolve() not in search_dirs:
+        search_dirs.append(Path.cwd().resolve())
 
     slots = [b"\xFF" * SLOT_SIZE for _ in range(SLOT_COUNT)]
 
     freezer_path = args.freezer or (
-        (base_dir / cfg["freezer_rom"]).resolve() if cfg.get("freezer_rom") else None
+        resolve_rom_path(cfg["freezer_rom"], search_dirs) if cfg.get("freezer_rom") else None
     )
     if freezer_path:
         slots[0] = build_freezer_slot(freezer_path)
@@ -314,7 +332,7 @@ def main() -> int:
     for p in range(1, 5):
         pcfg = profiles.get(str(p)) or profiles.get(p)
         if pcfg is not None:
-            slots[p] = build_profile_slot(pcfg, base_dir)
+            slots[p] = build_profile_slot(pcfg, search_dirs)
 
     pack = b"".join(slots)
     assert len(pack) == PACK_SIZE

@@ -1,0 +1,65 @@
+{
+  "freezer_rom": "roms/freezer.rom",
+  "profiles": {
+    "1": {
+      "cpu_turbo": 1,
+      "cpu_vblank": false,
+      "drive_turbo": 0,
+      "system": "xl",
+      "ram": "576k_compy",
+      "keyboard": "iso",
+      "video": "vga",
+      "tv": "pal",
+      "scanlines": false,
+      "csync": true,
+      "fujinet": "on",
+      "basic_rom": "roms/ataribas.rom",
+      "os_rom": "roms/xlhias.rom"
+    },
+    "2": {
+      "cpu_turbo": 1,
+      "cpu_vblank": false,
+      "drive_turbo": 0,
+      "system": "xl",
+      "ram": "576k_compy",
+      "keyboard": "iso",
+      "video": "vga",
+      "tv": "pal",
+      "scanlines": false,
+      "csync": true,
+      "fujinet": "on",
+      "basic_rom": "roms/altirra/atbasic.rom",
+      "os_rom": "roms/altirra/altirraos-xl.rom"
+    },
+    "3": {
+      "cpu_turbo": 1,
+      "cpu_vblank": false,
+      "drive_turbo": 0,
+      "system": "xl",
+      "ram": "576k_compy",
+      "keyboard": "iso",
+      "video": "vga",
+      "tv": "pal",
+      "scanlines": false,
+      "csync": true,
+      "fujinet": "on",
+      "basic_rom": "roms/ataribas.rom",
+      "os_rom": "roms/xlorig.rom"
+    },
+    "4": {
+      "cpu_turbo": 1,
+      "cpu_vblank": false,
+      "drive_turbo": 0,
+      "system": "800",
+      "ram": "48k",
+      "keyboard": "iso",
+      "video": "vga",
+      "tv": "pal",
+      "scanlines": false,
+      "csync": true,
+      "fujinet": "on",
+      "basic_rom": "roms/ataribas.rom",
+      "os_rom": "roms/osborig.rom"
+    }
+  }
+}
