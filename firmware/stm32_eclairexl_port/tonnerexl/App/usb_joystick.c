@@ -39,7 +39,8 @@
 
 /* Xbox 360 virtual hotkey edge bits (dispatched via usb_keyboard_key_event),
  * matching EclaireXL handle_MCC():
- *   Start -> F6 (START), Back -> F7 (SELECT), X / LT / RT -> F8 (OPTION),
+ *   Start -> F6 (START), Back -> F7 (SELECT), X / LT / RT -> F8 (OPTION;
+ *   LT/RT not while part of a reset combo),
  *   LB+RT / RB+R3 -> F9 (Warm Reset), LT+RT / LT+R3 -> F10 (Cold Boot),
  *   B (outside menu) -> F11 (Devices), Y / Guide -> F12 (Settings),
  *   L3+R3 -> Esc. */
@@ -72,6 +73,7 @@ struct joy_slot {
     volatile uint8_t state;         /* SLOT_* active-HIGH bits (written from ISR) */
     volatile uint8_t xbox_hk_live;  /* XBOX_HK_* live bits (written from ISR)     */
     uint8_t          xbox_hk_prev;  /* XBOX_HK_* last dispatched in thread ctx    */
+    uint8_t          xbox_trig_latch; /* reset combo seen; LT/RT not Option until both released */
 };
 
 static struct joy_slot s_slots[USB_JOY_MAX_SLOTS];
@@ -636,7 +638,7 @@ void usb_joystick_xbox360_report(int slot, const uint8_t *buf, size_t len)
     if ((d1 & 0x10u) || lb || rb) st |= SLOT_FIRE;
 
     /* Edge-triggered console & menu hotkeys matching EclaireXL handle_MCC():
-     *   Start -> F6, Back -> F7, X / LT / RT -> F8 (Option),
+     *   Start -> F6, Back -> F7, X / LT / RT -> F8 (Option, except LT/RT in a reset combo),
      *   LB+RT / RB+R3 -> F9 (Warm reset), LT+RT / LT+R3 -> F10 (Cold boot),
      *   B -> F11 (opens Devices menu; inside any menu menu_hotkey() turns a
      *   rising edge into Escape without re-entering when held past close),
@@ -644,9 +646,21 @@ void usb_joystick_xbox360_report(int slot, const uint8_t *buf, size_t len)
     uint8_t hk = 0;
     if (d0 & 0x10u)                hk |= XBOX_HK_START;
     if (d0 & 0x20u)                hk |= XBOX_HK_BACK;
-    if ((d1 & 0x40u) || lt || rt)  hk |= XBOX_HK_OPTION;
     if ((lb && rt) || (rb && r3))  hk |= XBOX_HK_F9;
     if ((lt && rt) || (lt && r3))  hk |= XBOX_HK_F10;
+
+    /* A trigger on its own is Option, but a trigger that is part of a reset
+     * combo must not be: otherwise Option is held across the reboot (OS cold
+     * start sees it and disables BASIC). Once a combo is seen, LT/RT stop
+     * meaning Option until both are released, so letting go of the triggers
+     * one at a time after the reboot does not press Option either. If one
+     * trigger already pressed Option before the combo completed, dropping the
+     * bit here releases F8 in the same service pass, before F9/F10 is posted.
+     * X still gives Option. */
+    if (hk & (XBOX_HK_F9 | XBOX_HK_F10)) sl->xbox_trig_latch = 1;
+    else if (!lt && !rt)                 sl->xbox_trig_latch = 0;
+    if ((d1 & 0x40u) || (!sl->xbox_trig_latch && (lt || rt)))
+                                   hk |= XBOX_HK_OPTION;
     if (d1 & 0x20u)                hk |= XBOX_HK_F11;
     if (d1 & (0x80u | 0x04u))      hk |= XBOX_HK_F12;
     if (l3 && r3)                  hk |= XBOX_HK_ESC;
