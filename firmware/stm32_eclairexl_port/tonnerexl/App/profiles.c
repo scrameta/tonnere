@@ -237,6 +237,33 @@ static int stream_file_to_sdram(struct SimpleFile *f, uint32_t phys_word,
     return 0;
 }
 
+/* Mirror a ROM image already staged in SDRAM into the FPGA's writable 8-bit
+ * Block RAM (ext 0x28: OS at 0x0000, BASIC at 0xC000) using byte writes so
+ * profiles/SD ROMs work immediately under GENERIC_INTERNAL_ROM=1 as well as
+ * GENERIC_INTERNAL_ROM=0 (SDRAM). */
+static int mirror_sdram_to_bram(uint32_t sdram_word, uint32_t bram_word, uint32_t len)
+{
+    uint32_t done = 0u;
+    while (done < len) {
+        uint32_t n = len - done;
+        if (n > ROM_CHUNK_BYTES) n = ROM_CHUNK_BYTES;
+
+        uint32_t sd_off = fpga_aperture_seek(ROM_APERTURE, sdram_word);
+        if (sd_off == 0xFFFFFFFFu) return -1;
+        if (fpga_aperture_read(ROM_APERTURE, sd_off + done, s_chunk, n) != FPGA_OK) {
+            return -1;
+        }
+
+        uint32_t br_off = fpga_aperture_seek(ROM_APERTURE, bram_word);
+        if (br_off == 0xFFFFFFFFu) return -1;
+        if (fpga_aperture_write_bytes(ROM_APERTURE, br_off + done, s_chunk, n) != FPGA_OK) {
+            return -1;
+        }
+        done += n;
+    }
+    return 0;
+}
+
 /* ---- public state ---- */
 
 void profile_invalidate_slot_cache(void)
@@ -288,7 +315,8 @@ enum profile_rom_kind profile_load_rom_file(struct SimpleFile *f)
     const char *name = file_name(f);
 
     if (sz == (int)ROM_OS_BYTES) {
-        if (stream_file_to_sdram(f, ROM_OS_PHYS_WORD, 0u, ROM_OS_BYTES) != 0) {
+        if (stream_file_to_sdram(f, ROM_OS_PHYS_WORD, 0u, ROM_OS_BYTES) != 0 ||
+            mirror_sdram_to_bram(ROM_OS_PHYS_WORD, ROM_BRAM_OS_PHYS_WORD, ROM_OS_BYTES) != 0) {
             log_printf("rom: failed loading 16K OS %s\r\n", name);
             return ROM_KIND_ERR;
         }
@@ -299,14 +327,15 @@ enum profile_rom_kind profile_load_rom_file(struct SimpleFile *f)
     }
 
     if (sz == (int)ROM_OS800_BYTES) {
-        /* Atari 800 10 KB OS: fill first 4 KB ($C000-$CFFF) with 0xFF and load
+        /* Atari 800 10 KB OS: fill first 6 KB ($C000-$D7FF) with 0xFF and load
          * the 10 KB image at +0x1800 ($D800-$FFFF), matching EclaireXL. */
         uint32_t ap_off = fpga_aperture_seek(ROM_APERTURE, ROM_OS_PHYS_WORD);
         if (ap_off == 0xFFFFFFFFu) return ROM_KIND_ERR;
         if (fpga_aperture_fill8(ROM_APERTURE, ap_off, 0xFFu, 0x1800u) != FPGA_OK) {
             return ROM_KIND_ERR;
         }
-        if (stream_file_to_sdram(f, ROM_OS_PHYS_WORD, 0x1800u, ROM_OS800_BYTES) != 0) {
+        if (stream_file_to_sdram(f, ROM_OS_PHYS_WORD, 0x1800u, ROM_OS800_BYTES) != 0 ||
+            mirror_sdram_to_bram(ROM_OS_PHYS_WORD, ROM_BRAM_OS_PHYS_WORD, ROM_OS_BYTES) != 0) {
             log_printf("rom: failed loading 10K OS %s\r\n", name);
             return ROM_KIND_ERR;
         }
@@ -317,7 +346,8 @@ enum profile_rom_kind profile_load_rom_file(struct SimpleFile *f)
     }
 
     if (sz == (int)ROM_BASIC_BYTES) {
-        if (stream_file_to_sdram(f, ROM_BASIC_PHYS_WORD, 0u, ROM_BASIC_BYTES) != 0) {
+        if (stream_file_to_sdram(f, ROM_BASIC_PHYS_WORD, 0u, ROM_BASIC_BYTES) != 0 ||
+            mirror_sdram_to_bram(ROM_BASIC_PHYS_WORD, ROM_BRAM_BASIC_PHYS_WORD, ROM_BASIC_BYTES) != 0) {
             log_printf("rom: failed loading 8K BASIC %s\r\n", name);
             return ROM_KIND_ERR;
         }
@@ -523,11 +553,13 @@ int profile_load_flash(int profile, int apply_video)
                                   hdr.scanlines, hdr.csync);
     }
 
-    /* Stream ROMs into SDRAM AFTER any video PLL switch so a PLL relock cannot
-     * disturb SDRAM contents. */
+    /* Stream ROMs into SDRAM + writable Block RAM AFTER any video PLL switch so
+     * a PLL relock cannot disturb SDRAM contents. */
     if (hdr.flags & PROF_FLAG_HAS_BASIC) {
         if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_BASIC_OFF,
                                   ROM_BASIC_PHYS_WORD, ROM_BASIC_BYTES) == 0) {
+            (void)mirror_sdram_to_bram(ROM_BASIC_PHYS_WORD, ROM_BRAM_BASIC_PHYS_WORD,
+                                       ROM_BASIC_BYTES);
             s_basic_loaded = 1;
             copy_name(s_basic_name, hdr.basic_name);
         }
@@ -535,6 +567,8 @@ int profile_load_flash(int profile, int apply_video)
     if (hdr.flags & PROF_FLAG_HAS_OS) {
         if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_OS_OFF,
                                   ROM_OS_PHYS_WORD, ROM_OS_BYTES) == 0) {
+            (void)mirror_sdram_to_bram(ROM_OS_PHYS_WORD, ROM_BRAM_OS_PHYS_WORD,
+                                       ROM_OS_BYTES);
             s_os_loaded = 1;
             copy_name(s_os_name, hdr.os_name);
         }

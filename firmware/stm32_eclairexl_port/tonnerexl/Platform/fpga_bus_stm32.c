@@ -49,6 +49,7 @@ static void control_set_bit(int bit, int on) {
     lock(); wr(REG_CONTROL, s_control_shadow); unlock();
 }
 void fpga_core_set_reset(int on)            { control_set_bit(CTRL_RESET_BIT, on); }
+void fpga_core_set_cold_reset(int on)       { control_set_bit(CTRL_COLD_RESET_BIT, on); }
 void fpga_core_set_pause(int on)            { control_set_bit(CTRL_PAUSE_BIT, on); }
 void fpga_core_set_freezer(int on)          { control_set_bit(CTRL_FREEZER_EN_BIT, on); }
 void fpga_core_set_freezer_activate(int on) { control_set_bit(CTRL_FREEZER_ACT_BIT, on); }
@@ -319,6 +320,18 @@ fpga_status_t fpga_aperture_fill8(int aperture, uint32_t off, uint8_t value, siz
     lock();
     wr(i ? REG_APERTURE2_EXT : REG_APERTURE1_EXT, s_aperture_ext[i]);
     for (size_t n = 0; n < len; n++) b[off + n] = value;
+    unlock();
+    return FPGA_OK;
+}
+fpga_status_t fpga_aperture_write_bytes(int aperture, uint32_t off, const void *src, size_t len) {
+    int i = (aperture == 2) ? 1 : 0;
+    uint32_t limit = i ? FPGA_WIN_APERTURE2_BYTES : FPGA_WIN_APERTURE1_BYTES;
+    if (off > limit || len > limit - off || (!src && len > 0)) return FPGA_ERR_RANGE;
+    volatile uint8_t *b = i ? FPGA_APERTURE2_ADDR8 : FPGA_APERTURE1_ADDR8;
+    const uint8_t *s = (const uint8_t *)src;
+    lock();
+    wr(i ? REG_APERTURE2_EXT : REG_APERTURE1_EXT, s_aperture_ext[i]);
+    for (size_t n = 0; n < len; n++) b[off + n] = s[n];
     unlock();
     return FPGA_OK;
 }

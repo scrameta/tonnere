@@ -87,6 +87,7 @@ static void control_set_bit(int bit, int on) {
     fpga_reg_write(REG_CONTROL, g.control_shadow);
 }
 void fpga_core_set_reset(int on)            { control_set_bit(CTRL_RESET_BIT, on); }
+void fpga_core_set_cold_reset(int on)       { control_set_bit(CTRL_COLD_RESET_BIT, on); }
 void fpga_core_set_pause(int on)            { control_set_bit(CTRL_PAUSE_BIT, on); }
 void fpga_core_set_freezer(int on)          { control_set_bit(CTRL_FREEZER_EN_BIT, on); }
 void fpga_core_set_freezer_activate(int on) { control_set_bit(CTRL_FREEZER_ACT_BIT, on); }
@@ -338,6 +339,9 @@ static fpga_status_t ap_access(int aperture, uint32_t off, uint8_t *buf,
     if (to_fpga) memcpy(&b[off], buf, len);
     else memcpy(buf, &b[off], len);
     return FPGA_OK;
+}
+fpga_status_t fpga_aperture_write_bytes(int aperture, uint32_t off, const void *src, size_t len) {
+    return ap_access(aperture, off, (uint8_t *)src, len, 1);
 }
 fpga_status_t fpga_aperture_write(int aperture, uint32_t off, const void *src, size_t len) {
     return ap_access(aperture, off, (uint8_t *)src, len, 1);

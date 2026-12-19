@@ -39,7 +39,8 @@ void     fpga_reg_write(enum fpga_reg_index idx, uint16_t value);
 void     fpga_reg_rmw(enum fpga_reg_index idx, uint16_t mask, uint16_t value);
 
 /* ---- machine control (typed) ---- */
-void fpga_core_set_reset(int on);           /* 6502 reset, level — toggle low/high */
+void fpga_core_set_reset(int on);           /* warm reset (6502 reset / 800 RNMI) */
+void fpga_core_set_cold_reset(int on);      /* hard 6502 reset (all modes, CONTROL(5)) */
 void fpga_core_set_pause(int on);
 void fpga_core_set_freezer(int on);
 void fpga_core_set_freezer_activate(int on);
@@ -106,6 +107,7 @@ uint32_t fpga_aperture_phys_base(int aperture);
 fpga_status_t fpga_aperture_write8(int aperture, uint32_t off, uint8_t value);
 fpga_status_t fpga_aperture_read8(int aperture, uint32_t off, uint8_t *out);
 fpga_status_t fpga_aperture_fill8(int aperture, uint32_t off, uint8_t value, size_t len);
+fpga_status_t fpga_aperture_write_bytes(int aperture, uint32_t off, const void *src, size_t len);
 fpga_status_t fpga_aperture_write(int aperture, uint32_t off, const void *src, size_t len);
 fpga_status_t fpga_aperture_read(int aperture, uint32_t off, void *dst, size_t len);
 /* Bank `aperture` so window offset 0 lands on `phys_word` (the FPGA's 22-bit

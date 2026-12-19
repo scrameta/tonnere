@@ -208,11 +208,12 @@ enum fpga_sio_index {
 /* Bitfields                                                           */
 /* ------------------------------------------------------------------ */
 /* CONTROL */
-#define CTRL_RESET_BIT        0   /* 6502 reset, LEVEL (SW toggles low/high) */
+#define CTRL_RESET_BIT        0   /* 6502 reset / 800 RNMI (warm reset) */
 #define CTRL_PAUSE_BIT        1
 #define CTRL_FREEZER_EN_BIT   2
 #define CTRL_ATARI800_BIT     3
 #define CTRL_FREEZER_ACT_BIT  4   /* Turbo Freezer activate (Delete / Scroll Lock) */
+#define CTRL_COLD_RESET_BIT   5   /* Hard 6502 reset even in Atari 800 mode */
 /* No cold/warm distinction: RAM clear is done via FSMC->RAM DMA writes. */
 
 /* RAMCONFIG */

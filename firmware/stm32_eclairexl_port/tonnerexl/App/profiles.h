@@ -30,17 +30,22 @@ extern "C" {
 #define PROFILE_COUNT         4
 #define PROFILE_SUBSLOT_BYTES (32u * 1024u)
 
-/* Aperture 1 physical word addresses matching address_decoder.vhdl (low_memory=0). */
-#define ROM_APERTURE          1
-#define ROM_BASIC_PHYS_WORD   0x380000u  /* SDRAM byte 0x700000 (8 KB)   */
-#define ROM_OS_PHYS_WORD      0x382000u  /* SDRAM byte 0x704000 (16 KB)  */
-#define ROM_FREEZER_PHYS_WORD 0x250000u  /* SDRAM byte 0x4A0000 (64 KB)  */
-#define ROM_STAGE_PHYS_WORD   0x390000u  /* SDRAM byte 0x720000 (128 KB) */
+/* Aperture 1 physical word addresses matching address_decoder.vhdl (low_memory=0)
+ * and fsmc_adaptor.vhdl:
+ *   - SDRAM (ext=0x00): BASIC 0x700000, OS 0x704000, Freezer 0x4A0000
+ *   - Writable Block RAM (ext=0x28, 8-bit wide): OS 0x0000, BASIC 0xC000 */
+#define ROM_APERTURE             1
+#define ROM_BASIC_PHYS_WORD      0x380000u   /* SDRAM byte 0x700000 (8 KB)   */
+#define ROM_OS_PHYS_WORD         0x382000u   /* SDRAM byte 0x704000 (16 KB)  */
+#define ROM_FREEZER_PHYS_WORD    0x250000u   /* SDRAM byte 0x4A0000 (64 KB)  */
+#define ROM_STAGE_PHYS_WORD      0x390000u   /* SDRAM byte 0x720000 (128 KB) */
+#define ROM_BRAM_OS_PHYS_WORD    0x0A000000u /* Block RAM ext=0x28 +0x0000   */
+#define ROM_BRAM_BASIC_PHYS_WORD 0x0A006000u /* Block RAM ext=0x28 +0xC000   */
 
-#define ROM_BASIC_BYTES       0x2000u    /*  8 KB BASIC ROM              */
-#define ROM_OS_BYTES          0x4000u    /* 16 KB XL/XE OS ROM           */
-#define ROM_OS800_BYTES       0x2800u    /* 10 KB 400/800 OS ROM         */
-#define ROM_FREEZER_BYTES     0x10000u   /* 64 KB Turbo Freezer ROM      */
+#define ROM_BASIC_BYTES          0x2000u     /*  8 KB BASIC ROM              */
+#define ROM_OS_BYTES             0x4000u     /* 16 KB XL/XE OS ROM           */
+#define ROM_OS800_BYTES          0x2800u     /* 10 KB 400/800 OS ROM         */
+#define ROM_FREEZER_BYTES        0x10000u    /* 64 KB Turbo Freezer ROM      */
 
 /* Return values from profile_load_rom_file(). */
 enum profile_rom_kind {

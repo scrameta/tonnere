@@ -824,6 +824,8 @@ static void test_profiles_and_roms(void)
     CHECK(machine_get_freezer_enable());
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0xA0u);
     CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x30u);
+    CHECK_EQ_U32(sdram_byte(ROM_BRAM_OS_PHYS_WORD, 0u), 0xA0u);
+    CHECK_EQ_U32(sdram_byte(ROM_BRAM_BASIC_PHYS_WORD, 0u), 0x30u);
     CHECK_EQ_U32(sdram_byte(ROM_FREEZER_PHYS_WORD, 0u), 0xC0u);
     CHECK(strcmp(profile_rom_name(), "XL_OS.ROM") == 0);
 
