@@ -31,6 +31,33 @@
 #include "ux_host_stack.h"
 
 
+/* Tonnere bring-up: dump the channel when a control transfer times out
+   (logger.h lives in the app; declared here to keep the include path).  */
+extern void log_printf(const char *fmt, ...);
+static VOID _ux_hcd_stm32_ctrl_timeout_dump(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed,
+                                            UX_TRANSFER *transfer_request)
+{
+HCD_HandleTypeDef   *h = hcd_stm32 -> hcd_handle;
+UINT                ch = ed -> ux_stm32_ed_channel;
+uint32_t            base = (uint32_t) h -> Instance + USB_OTG_HOST_CHANNEL_BASE + ch * USB_OTG_HOST_CHANNEL_SIZE;
+USB_OTG_HostChannelTypeDef *hc = (USB_OTG_HostChannelTypeDef *) base;
+UX_DEVICE           *dev = ((UX_ENDPOINT *) transfer_request -> ux_transfer_request_endpoint) -> ux_endpoint_device;
+
+    log_printf("USB: ctrl timeout %s dev=%lu req=%02X/%02X phase=%u ch=%u st=%u urb=%u ss=%u cs=%u "
+               "err=%lu nyet=%lu tgl=%u/%u\r\n",
+               (h -> Instance == USB_OTG_FS) ? "FS" : "HS", dev -> ux_device_address,
+               (unsigned) transfer_request -> ux_transfer_request_type,
+               (unsigned) transfer_request -> ux_transfer_request_function,
+               (unsigned) ed -> ux_stm32_ed_status, ch,
+               (unsigned) h -> hc[ch].state, (unsigned) h -> hc[ch].urb_state,
+               (unsigned) h -> hc[ch].do_ssplit, (unsigned) h -> hc[ch].do_csplit,
+               (ULONG) h -> hc[ch].ErrCnt, (ULONG) h -> hc[ch].NyetErrCnt,
+               (unsigned) h -> hc[ch].toggle_in, (unsigned) h -> hc[ch].toggle_out);
+    log_printf("USB:   HCCHAR=%08lX HCSPLT=%08lX HCINT=%08lX HCINTMSK=%08lX HCTSIZ=%08lX\r\n",
+               (ULONG) hc -> HCCHAR, (ULONG) hc -> HCSPLT, (ULONG) hc -> HCINT,
+               (ULONG) hc -> HCINTMSK, (ULONG) hc -> HCTSIZ);
+}
+
 /* Tonnere: IN data stage of a control transfer through a TT, one
    max-packet per HAL request (see the call site).  */
 static UINT _ux_hcd_stm32_control_in_split(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed,
@@ -64,6 +91,7 @@ UINT        status;
         status =  _ux_utility_semaphore_get(&transfer_request -> ux_transfer_request_semaphore, MS_TO_TICK(UX_CONTROL_TRANSFER_TIMEOUT));
         if (status != UX_SUCCESS)
         {
+            _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request);
             _ux_host_stack_transfer_request_abort(transfer_request);
             transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_TIMEOUT;
             return(UX_TRANSFER_TIMEOUT);
@@ -225,7 +253,8 @@ UCHAR *                 saved_request_data_pointer;
     {
 
         /* All transfers pending need to abort. There may have been a partial transfer.  */
-        _ux_host_stack_transfer_request_abort(transfer_request);
+        _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request);
+            _ux_host_stack_transfer_request_abort(transfer_request);
 
         /* There was an error, return to the caller.  */
         transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_TIMEOUT;
@@ -332,7 +361,8 @@ UCHAR *                 saved_request_data_pointer;
             {
 
                 /* All transfers pending need to abort. There may have been a partial transfer.  */
-                _ux_host_stack_transfer_request_abort(transfer_request);
+                _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request);
+            _ux_host_stack_transfer_request_abort(transfer_request);
 
                 /* There was an error, return to the caller.  */
                 transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_TIMEOUT;
@@ -410,7 +440,8 @@ UCHAR *                 saved_request_data_pointer;
     {
 
         /* All transfers pending need to abort. There may have been a partial transfer.  */
-        _ux_host_stack_transfer_request_abort(transfer_request);
+        _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request);
+            _ux_host_stack_transfer_request_abort(transfer_request);
 
         /* There was an error, return to the caller.  */
         transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_TIMEOUT;

@@ -97,6 +97,7 @@ UX_TRANSFER         *transfer_request;
            since the last submit.  */
         transfer_request = ed -> ux_stm32_ed_transfer_request;
         if (transfer_request &&
+            (ed -> ux_stm32_ed_status != UX_HCD_STM32_ED_STATUS_ABORTED) &&
             /* not while a split transaction is still in flight */
             (hcd_stm32 -> hcd_handle -> hc[ed -> ux_stm32_ed_channel].do_csplit == 0U) &&
             ((frame_number - ed -> ux_stm32_ed_last_frame) & UX_HCD_STM32_FRNUM_MASK) >

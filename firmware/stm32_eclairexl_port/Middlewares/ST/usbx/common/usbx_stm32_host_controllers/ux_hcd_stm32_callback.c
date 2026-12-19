@@ -325,7 +325,8 @@ UX_TRANSFER         *transfer_request;
                slot is far too late (the hub has dropped the data by then and
                answers with an error), so issue it straight away.  */
             if ((((ed -> ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes) & UX_MASK_ENDPOINT_TYPE) == UX_INTERRUPT_ENDPOINT) &&
-                (hhcd -> hc[chnum].do_ssplit == 1U) && (hhcd -> hc[chnum].do_csplit == 1U))
+                (hhcd -> hc[chnum].do_ssplit == 1U) && (hhcd -> hc[chnum].do_csplit == 1U) &&
+                (ed -> ux_stm32_ed_status != UX_HCD_STM32_ED_STATUS_ABORTED))
             {
                 HAL_HCD_HC_SubmitRequest(hhcd, chnum,
                                          (transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN ? 1 : 0,
