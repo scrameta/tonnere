@@ -36,6 +36,11 @@ extern "C" {
 
 #define UX_DCD_STM32_MAX_ED                                     6
 
+/* Tonnere: HAL F4 1.8.5 implements HAL_HCD_HC_SetHubInfo/ClearHubInfo and the
+   ULPI SSPLIT/CSPLIT machinery, so let the ST USBX host glue drive split
+   transactions for LS/FS devices behind a HS hub on OTG_HS. */
+#define USBH_HAL_HUB_SPLIT_SUPPORTED
+
 /* USER CODE BEGIN Private defines */
 
 /* USER CODE END Private defines */

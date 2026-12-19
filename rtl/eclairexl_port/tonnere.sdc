@@ -18,6 +18,7 @@ set_clock_groups -asynchronous \
   -group { PLL2[1] } \
   -group { PLL2[2] } \
   -group { pll_aud1|altpll_component|auto_generated|pll1|clk[0] } \
+  -group { pll_aud1|altpll_component|auto_generated|pll1|clk[1] } \
   -group { pll_vdac1|altpll_component|auto_generated|pll1|clk[0] } \
   -group { 
 			  pll_atari1|altpll_component|auto_generated|pll1|clk[0] \

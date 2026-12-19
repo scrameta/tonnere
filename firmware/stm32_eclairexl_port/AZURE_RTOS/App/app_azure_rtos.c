@@ -251,10 +251,11 @@ int platform_set_video(platform_video_standard_t s, platform_video_refresh_t r) 
 }
 
 /* Emit one log byte to your console transport (UART/ITM). */
-extern UART_HandleTypeDef huart3;   // or whichever CubeMX generated
+/* huart_debug is the board layer's debug UART (Board/board.c):
+ * USART3 PB10/PB11 on 0.51, USART1 PA9/PA10 on 0.61. */
 void platform_log_putc(char c)
 {
-    HAL_UART_Transmit(&huart3,(uint8_t*)&c,1,1); 
+    HAL_UART_Transmit(&huart_debug,(uint8_t*)&c,1,1); 
 }
 
 /* USER CODE END  0 */

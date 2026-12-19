@@ -45,6 +45,12 @@ use IEEE.STD_LOGIC_MISC.all;    -- and_reduce (ANTIC_LIGHTPEN)
 library work;
 
 entity tonnere is
+  generic (
+    -- Board revision: 51 = 0.51 prototype, 61 = 0.61. Set per Quartus
+    -- revision (tonnere_051.qsf / tonnere_061.qsf). Only the video DAC,
+    -- FPGA_GPIO and S/PDIF differ in logic; everything else is pin placement.
+    BOARD_REV       : integer := 61
+  );
   port (
     ---------------------------------------------------------------------------
     -- PLL / clock inputs
@@ -78,8 +84,9 @@ entity tonnere is
     ---------------------------------------------------------------------------
     -- FPGA GPIO  (via U29 bus switch to PBI edge connector)
     ---------------------------------------------------------------------------
-    -- FPGA_GPIO       : inout std_logic_vector(4 downto 0);
-    FPGA_GPIO       : inout std_logic_vector(4 downto 4);
+    -- On 0.51 GPIO0-3 balls carry the video DAC low bits (rework), so only
+    -- GPIO4 is real there; the others are parked on unconnected balls.
+    FPGA_GPIO       : inout std_logic_vector(4 downto 0);
 
     ---------------------------------------------------------------------------
     -- ESP32 SPI slave bus  (direct to ESP32-WROVER-E U34, 3V3, no bus switch)
@@ -95,16 +102,17 @@ entity tonnere is
     FPGAAUD_BCK     : out   std_logic;                      -- bit clock   -> U17.BCK
     FPGAAUD_LR      : out   std_logic;                      -- L/R clock   -> U17.LRCK
     FPGAAUD_DATA    : out   std_logic;                      -- serial data -> U17.DIN
+    FPGAAUD_SPDIF   : out   std_logic;                      -- 0.61: Toslink TX U1 (H7). Tri-stated on 0.51.
 
     ---------------------------------------------------------------------------
     -- Video DAC  (via series resistors into THS7316 video buffer U21)
     ---------------------------------------------------------------------------
-    VDAC_RH          : out   std_logic;                      -- red   via R75 -> U21 ch3
-    VDAC_GH          : out   std_logic;                      -- green via R74 -> U21 ch2
-    VDAC_BH          : out   std_logic;                      -- blue  via R76 -> U21 ch1
-    VDAC_RL          : out   std_logic;                      -- red   low bits
-    VDAC_GL          : out   std_logic;                      -- green low bits
-    VDAC_BL          : out   std_logic;                      -- blue  low bits
+    -- 0.61: [5:1] 5-bit R-2R ladder (5 = MSB), [0] 3-bit DDR pattern via 287k.
+    -- 0.51: [5] = old "H" pin, [4] = old "L" pin (rework wire on GPIO ball),
+    --       [3:0] parked on unconnected balls.
+    VDAC_R          : out   std_logic_vector(5 downto 0);
+    VDAC_G          : out   std_logic_vector(5 downto 0);
+    VDAC_B          : out   std_logic_vector(5 downto 0);
     VDAC_HSYNC      : out   std_logic;                      -- hsync via R39 -> connector
     VDAC_VSYNC      : out   std_logic;                      -- vsync via R38 -> connector
 
@@ -296,6 +304,7 @@ architecture vhdl of tonnere is
     port (
       inclk0 : in  std_logic := '0';
       c0     : out std_logic;   -- CLK1_536 (I2S master clock)
+      c1     : out std_logic;   -- CLK6_144 (SPDIF)
       locked : out std_logic
     );
   end component;
@@ -366,6 +375,7 @@ architecture vhdl of tonnere is
   signal CLK112_N   : std_logic;
   signal CLK_PATTERN: std_logic;
   signal CLK1_536   : std_logic;
+  signal CLK6_144    : std_logic;
 
   -- PIA
   SIGNAL CA1_IN : STD_LOGIC;
@@ -653,12 +663,13 @@ begin
     port map (
       inclk0 => CLK27_A12,
       c0     => CLK1_536,
+      c1     => CLK6_144,
       locked => aud_lock
     );
 
   pll_vdac1 : pll_vdac
     port map (
-      inclk0 => CLK27_A12,
+      inclk0 => PLL1(0),
       c0     => CLK_PATTERN,
       locked => vdac_lock     -- TODO(tonnere): sync video DAC clock to Atari video
     );
@@ -696,6 +707,8 @@ begin
   ---------------------------------------------------------------------------
   -- FPGA GPIO: only one usable pin on Tonnere; gpio_debug dropped.
   FPGA_GPIO <= (others=>'Z');           -- TODO(tonnere): expose debug if wanted
+
+  -- S/PDIF: see gen_spdif_051/gen_spdif_061 at the end of the file.
   ESP_MISO  <= 'Z';                      -- TODO(tonnere): ESP32 SPI slave
 
   -- Second SRAM chip and (for now) SRAM1: the ported core uses SDRAM only.
@@ -1364,18 +1377,42 @@ PORTA_gen:
   VDAC_HSYNC <= VGA_HSYNC;
   VDAC_VSYNC <= VGA_VSYNC;
 
-  vdac : entity work.sdm_dac_video
-    port map (
-      clk_pattern => CLK_PATTERN,
-      rst_n => RESET_N,
-      clk_pixel => CLK,
-      in_r => VGA_R,
-      in_g => VGA_G,
-      in_b => VGA_B,
-      in_blank_n => not(VGA_BLANK),
-      dac_r(1) => VDAC_RH, dac_g(1) => VDAC_GH, dac_b(1) => VDAC_BH,
-      dac_r(0) => VDAC_RL, dac_g(0) => VDAC_GL, dac_b(0) => VDAC_BL
-    );
+  -- Board 0.51: two pins per channel, DDR pulse patterns.
+  gen_vdac_051 : if BOARD_REV = 51 generate
+    vdac : entity work.sdm_dac_video
+      port map (
+        clk_pattern => CLK_PATTERN,
+        rst_n => RESET_N,
+        clk_pixel => CLK,
+        in_r => VGA_R,
+        in_g => VGA_G,
+        in_b => VGA_B,
+        in_blank_n => not(VGA_BLANK),
+        dac_r => VDAC_R(5 downto 4),
+        dac_g => VDAC_G(5 downto 4),
+        dac_b => VDAC_B(5 downto 4)
+      );
+    VDAC_R(3 downto 0) <= (others=>'Z');
+    VDAC_G(3 downto 0) <= (others=>'Z');
+    VDAC_B(3 downto 0) <= (others=>'Z');
+  end generate;
+
+  -- Board 0.61+: 5-bit R-2R plus the 3 LSBs as a DDR pattern on bit 0.
+  gen_vdac_061 : if BOARD_REV /= 51 generate
+    vdac : entity work.vdac_r2r_pattern
+      port map (
+        clk_pattern => CLK_PATTERN,
+        rst_n => RESET_N,
+        clk_pixel => CLK,
+        in_r => VGA_R,
+        in_g => VGA_G,
+        in_b => VGA_B,
+        in_blank_n => not(VGA_BLANK),
+        dac_r => VDAC_R,
+        dac_g => VDAC_G,
+        dac_b => VDAC_B
+      );
+  end generate;
 
   -- SVIDEO generator (ported from Eclaire)
   svideo_imple : entity work.svideo_gtia
@@ -1442,5 +1479,92 @@ PORTA_gen:
   HDMI_D0N <= DDIO_OUT(2);
   HDMI_CKP <= DDIO_OUT(1);
   HDMI_CKN <= DDIO_OUT(0);
+
+  ---------------------------------------------------------------------------
+  -- S/PDIF (Toslink TX U1 on ball H7, 0.61 only)
+  ---------------------------------------------------------------------------
+  -- 0.51 has no Toslink: the ball is parked, keep it tri-stated.
+  gen_spdif_051 : if BOARD_REV = 51 generate
+    FPGAAUD_SPDIF <= 'Z';
+  end generate gen_spdif_051;
+
+  -- 0.61: low pass the 1.79MHz PCM, hand it to the 6.144MHz domain, encode
+  -- as 48kHz S/PDIF.
+  -- NOTE: first 0.61 boards have U1 supply and data pins swapped. Rework the
+  -- board before loading a 0.61 core, or this drives the LED supply input.
+  gen_spdif_061 : if BOARD_REV /= 51 generate
+    signal audio_l_filtered : unsigned(15 downto 0);
+    signal audio_r_filtered : unsigned(15 downto 0);
+
+    -- clk domain: hold registers + toggle, updated every 16 PCM samples
+    signal spdif_div      : unsigned(3 downto 0) := (others=>'0');
+    signal spdif_hold_l   : std_logic_vector(15 downto 0) := (others=>'0');
+    signal spdif_hold_r   : std_logic_vector(15 downto 0) := (others=>'0');
+    signal spdif_toggle   : std_logic := '0';
+
+    -- CLK6_144 domain
+    signal spdif_toggle_sync : std_logic_vector(2 downto 0) := (others=>'0');
+    signal spdif_l        : std_logic_vector(23 downto 0) := (others=>'0');
+    signal spdif_r        : std_logic_vector(23 downto 0) := (others=>'0');
+    signal spdif_out      : std_logic;
+  begin
+    filter_left : entity work.simple_low_pass_filter_unsigned
+      port map (
+        CLK       => clk,
+        AUDIO_IN  => unsigned(AUDIO_L_PCM),
+        SAMPLE_IN => enable_179_early,
+        AUDIO_OUT => audio_l_filtered
+      );
+
+    filter_right : entity work.simple_low_pass_filter_unsigned
+      port map (
+        CLK       => clk,
+        AUDIO_IN  => unsigned(AUDIO_R_PCM),
+        SAMPLE_IN => enable_179_early,
+        AUDIO_OUT => audio_r_filtered
+      );
+
+    -- Clock domain crossing. The hold registers only change in the same clk
+    -- cycle as the toggle, then stay put for 16 x 1.79MHz (~9us, ~110kHz,
+    -- still above the 48kHz frame rate). The 6.144MHz side syncs the toggle
+    -- through two flops and copies the hold registers on its edge, by which
+    -- time they have been stable for at least two 6.144MHz periods.
+    -- Converts offset binary to two's complement on the way.
+    process(clk)
+    begin
+      if rising_edge(clk) then
+        if enable_179_early = '1' then
+          spdif_div <= spdif_div + 1;
+          if spdif_div = 0 then
+            spdif_hold_l <= not(audio_l_filtered(15)) & std_logic_vector(audio_l_filtered(14 downto 0));
+            spdif_hold_r <= not(audio_r_filtered(15)) & std_logic_vector(audio_r_filtered(14 downto 0));
+            spdif_toggle <= not(spdif_toggle);
+          end if;
+        end if;
+      end if;
+    end process;
+
+    process(CLK6_144)
+    begin
+      if rising_edge(CLK6_144) then
+        spdif_toggle_sync <= spdif_toggle_sync(1 downto 0) & spdif_toggle;
+        if (spdif_toggle_sync(2) xor spdif_toggle_sync(1)) = '1' then
+          spdif_l <= spdif_hold_l & x"00";
+          spdif_r <= spdif_hold_r & x"00";
+        end if;
+      end if;
+    end process;
+
+    spdif : entity work.spdif_transmitter
+      port map (
+        bit_clock => CLK6_144, -- 128x Fsample (6.144MHz for 48K samplerate)
+        left_in   => spdif_l,
+        right_in  => spdif_r,
+        spdif_out => spdif_out
+      );
+
+    -- Already registered in the CLK6_144 domain inside the transmitter.
+    FPGAAUD_SPDIF <= spdif_out;
+  end generate gen_spdif_061;
 
 end vhdl;

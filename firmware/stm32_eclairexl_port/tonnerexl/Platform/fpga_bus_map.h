@@ -309,26 +309,11 @@ enum fpga_sio_index {
 #define FPGA_SD_WP_GPIO_PORT    GPIOD
 #define FPGA_SD_WP_GPIO_PIN     GPIO_PIN_3
 
-/* Paddle ADC input pins, in DMA rank order (contract v0.7, 16-rank scan).
- * From the CubeMX pinlist with board 0.51 errata applied. Rank order is the
- * slot identity the FPGA decodes from the register address, so it MUST match
- * the ADC2 regular-sequence in MX_ADC2_Init (main.c):
- *   odd ranks 1,3,..15 : CH14/PC4 dummy (value unused by the FPGA)
- *   even ranks 2,4,..16: paddle 0..7 =
- *     PC0 PC1 PC2 PC3 (JOY.POT0-3, ADC_IN10..13),
- *     PA0 PA1 PA4 PA5 (JOY2.POT4-7, ADC_IN0,1,4,5)
- * i.e. paddle r converts at rank 2r+2 and lands in PADDLE_ADC(2r+1).
- *
- * These are needed for the POTGO/POT_RESET clamp: on POTGO the ISR switches
- * these pins analogue->output-low (discharge); on POT_RESET falling it
- * switches them back to analogue. Note the paddle pins are split across GPIOA
- * and GPIOC, so the "one MODER write" optimisation in the design doc is not
- * available here — the clamp touches two ports. See adc_dma.c:
- * paddle_pins_clamp()/release(). PC4 is NOT clamped (dummy only). */
-#define FPGA_PADDLE_PC_PORT     GPIOC
-#define FPGA_PADDLE_PC_PINS     (GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_2 | GPIO_PIN_3)
-#define FPGA_PADDLE_PA_PORT     GPIOA
-#define FPGA_PADDLE_PA_PINS     (GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_4 | GPIO_PIN_5)
+/* Paddle ADC input pins and the ADC rank sequence are board-specific and
+ * live in the board layer: Board/board.h (BOARD_PADDLE_PORTn/PINSn, used by
+ * the POTGO clamp in adc_dma.c) and Board/board_adc.c (paddle_seq[]).
+ * Both boards use the contract v0.7 16-rank scan: odd ranks sample a dummy
+ * channel tied to GND, even rank 2r+2 is paddle r -> PADDLE_ADC(2r+1). */
 
 /* Other FPGA config/status lines from the netlist, for later use:     */
 /*   PG11 FPGA.PS_N, PG13 FPGA.CONFIG_N, PG14 FPGA.STATUS_N,           */

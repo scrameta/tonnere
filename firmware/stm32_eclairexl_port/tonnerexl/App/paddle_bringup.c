@@ -15,7 +15,7 @@
  *   (Init struct + SQR/SMPR registers) is saved first and restored before the
  *   DMA phase, which depends on the 8-rank continuous scan.
  * - Polling is legal here because HAL_ADC_Start_DMA was never called on
- *   hadc2: CR2.DMA stays 0, so HAL_ADC_PollForConversion's EOCS+DMA guard
+ *   hadc_paddle: CR2.DMA stays 0, so HAL_ADC_PollForConversion's EOCS+DMA guard
  *   cannot fire. The DMA handle stays linked (MSP) but idle.
  * - DMA phase re-uses adc_dma_paddle_start_to_ram(): same circular setup as
  *   production. With padbring_measure=1 (default) it fakes the FPGA: dump,
@@ -49,13 +49,17 @@
 
 #if defined(FPGA_BUS_STM32) && (TONNEREXL_PADBRING != 0)
 
+#include "board.h"
+#if BOARD_REV != 51
+#error "paddle_bringup is written for the board 0.51 paddle pins (PC0-3, PA0/1/4/5, dummy PC4)"
+#endif
 #include "tx_api.h"
 #include "stm32f4xx_hal.h"
 #include "adc_dma.h"
 #include "logger.h"
 #include <stdio.h>
 
-extern ADC_HandleTypeDef hadc2;   /* CubeMX handle, Core/Src/main.c */
+/* hadc_paddle: board layer handle (Board/board_adc.c), ADC2 on 0.51. */
 
 #define PADBRING_RANKS   8u
 #define PADBRING_PRIO    25u      /* below PRIO_MENU(20): never preempt the UI */
@@ -188,37 +192,37 @@ static void pad_log_adc_regs(const char *tag)
 {
     log_printf("padbring: %s CR1=%08lX CR2=%08lX SQR1=%08lX SQR3=%08lX SR=%08lX CCR=%08lX\r\n",
                tag,
-               (unsigned long)hadc2.Instance->CR1, (unsigned long)hadc2.Instance->CR2,
-               (unsigned long)hadc2.Instance->SQR1, (unsigned long)hadc2.Instance->SQR3,
-               (unsigned long)hadc2.Instance->SR, (unsigned long)ADC123_COMMON->CCR);
+               (unsigned long)hadc_paddle.Instance->CR1, (unsigned long)hadc_paddle.Instance->CR2,
+               (unsigned long)hadc_paddle.Instance->SQR1, (unsigned long)hadc_paddle.Instance->SQR3,
+               (unsigned long)hadc_paddle.Instance->SR, (unsigned long)ADC123_COMMON->CCR);
 }
 
 /* Re-init ADC2 as: 1 conversion, no scan, no continuous, software trigger,
  * EOC per conversion. Returns false if HAL refuses. */
 static bool pad_poll_config(void)
 {
-    (void)HAL_ADC_Stop(&hadc2);   /* harmless if never started */
+    (void)HAL_ADC_Stop(&hadc_paddle);   /* harmless if never started */
 
-    pad_saved_init  = hadc2.Init;
-    pad_saved_sqr1  = hadc2.Instance->SQR1;
-    pad_saved_sqr2  = hadc2.Instance->SQR2;
-    pad_saved_sqr3  = hadc2.Instance->SQR3;
-    pad_saved_smpr1 = hadc2.Instance->SMPR1;
-    pad_saved_smpr2 = hadc2.Instance->SMPR2;
+    pad_saved_init  = hadc_paddle.Init;
+    pad_saved_sqr1  = hadc_paddle.Instance->SQR1;
+    pad_saved_sqr2  = hadc_paddle.Instance->SQR2;
+    pad_saved_sqr3  = hadc_paddle.Instance->SQR3;
+    pad_saved_smpr1 = hadc_paddle.Instance->SMPR1;
+    pad_saved_smpr2 = hadc_paddle.Instance->SMPR2;
     pad_log_adc_regs("cubemx");
 
-    hadc2.Init.ScanConvMode          = DISABLE;
-    hadc2.Init.ContinuousConvMode    = DISABLE;
-    hadc2.Init.DiscontinuousConvMode = DISABLE;
-    hadc2.Init.NbrOfConversion       = 1;
-    hadc2.Init.ExternalTrigConv      = ADC_SOFTWARE_START;  /* clears EXTEN/EXTSEL */
-    hadc2.Init.ExternalTrigConvEdge  = ADC_EXTERNALTRIGCONVEDGE_NONE;
-    hadc2.Init.DMAContinuousRequests = DISABLE;
-    hadc2.Init.EOCSelection          = ADC_EOC_SINGLE_CONV;
+    hadc_paddle.Init.ScanConvMode          = DISABLE;
+    hadc_paddle.Init.ContinuousConvMode    = DISABLE;
+    hadc_paddle.Init.DiscontinuousConvMode = DISABLE;
+    hadc_paddle.Init.NbrOfConversion       = 1;
+    hadc_paddle.Init.ExternalTrigConv      = ADC_SOFTWARE_START;  /* clears EXTEN/EXTSEL */
+    hadc_paddle.Init.ExternalTrigConvEdge  = ADC_EXTERNALTRIGCONVEDGE_NONE;
+    hadc_paddle.Init.DMAContinuousRequests = DISABLE;
+    hadc_paddle.Init.EOCSelection          = ADC_EOC_SINGLE_CONV;
 
-    if (HAL_ADC_Init(&hadc2) != HAL_OK) {
+    if (HAL_ADC_Init(&hadc_paddle) != HAL_OK) {
         log_printf("padbring: poll-mode HAL_ADC_Init FAILED state=0x%lX err=0x%lX\r\n",
-                   (unsigned long)hadc2.State, (unsigned long)hadc2.ErrorCode);
+                   (unsigned long)hadc_paddle.State, (unsigned long)hadc_paddle.ErrorCode);
         return false;
     }
     pad_log_adc_regs("poll");
@@ -232,16 +236,16 @@ static bool pad_poll_config(void)
 /* Put the CubeMX 8-rank config back for the DMA phase. */
 static void pad_restore_config(void)
 {
-    (void)HAL_ADC_Stop(&hadc2);
-    hadc2.Init = pad_saved_init;
-    if (HAL_ADC_Init(&hadc2) != HAL_OK)
+    (void)HAL_ADC_Stop(&hadc_paddle);
+    hadc_paddle.Init = pad_saved_init;
+    if (HAL_ADC_Init(&hadc_paddle) != HAL_OK)
         log_printf("padbring: restore HAL_ADC_Init FAILED state=0x%lX err=0x%lX\r\n",
-                   (unsigned long)hadc2.State, (unsigned long)hadc2.ErrorCode);
-    hadc2.Instance->SMPR1 = pad_saved_smpr1;
-    hadc2.Instance->SMPR2 = pad_saved_smpr2;
-    hadc2.Instance->SQR1  = pad_saved_sqr1;
-    hadc2.Instance->SQR2  = pad_saved_sqr2;
-    hadc2.Instance->SQR3  = pad_saved_sqr3;
+                   (unsigned long)hadc_paddle.State, (unsigned long)hadc_paddle.ErrorCode);
+    hadc_paddle.Instance->SMPR1 = pad_saved_smpr1;
+    hadc_paddle.Instance->SMPR2 = pad_saved_smpr2;
+    hadc_paddle.Instance->SQR1  = pad_saved_sqr1;
+    hadc_paddle.Instance->SQR2  = pad_saved_sqr2;
+    hadc_paddle.Instance->SQR3  = pad_saved_sqr3;
     pad_log_adc_regs("restored");
 }
 
@@ -379,16 +383,16 @@ static void pad_sweep(void)
 
     for (unsigned r = 0; r < PADBRING_RANKS; ++r) {
         c.Channel = pad_map[r].ch;
-        if (HAL_ADC_ConfigChannel(&hadc2, &c) != HAL_OK) { st[r] = PS_CFG;   ok = false; continue; }
-        if (HAL_ADC_Start(&hadc2) != HAL_OK)            { st[r] = PS_START; ok = false; continue; }
+        if (HAL_ADC_ConfigChannel(&hadc_paddle, &c) != HAL_OK) { st[r] = PS_CFG;   ok = false; continue; }
+        if (HAL_ADC_Start(&hadc_paddle) != HAL_OK)            { st[r] = PS_START; ok = false; continue; }
 
         /* SWSTART is set at the end of HAL_ADC_Start, so this is (to a few
          * cycles) the start of the sample window. */
         el[r] = pad_rc_ok ? (pad_cyc() - t_rel) / pad_cyc_per_us : 0u;
         padbring_diag.t_us[r] = el[r];
 
-        if (HAL_ADC_PollForConversion(&hadc2, PADBRING_POLL_MS) == HAL_OK) {
-            val[r] = (uint16_t)(HAL_ADC_GetValue(&hadc2) & 0x0FFFu);
+        if (HAL_ADC_PollForConversion(&hadc_paddle, PADBRING_POLL_MS) == HAL_OK) {
+            val[r] = (uint16_t)(HAL_ADC_GetValue(&hadc_paddle) & 0x0FFFu);
             if (pad_rc_ok && (el[r] - prev_us) > PADBRING_GAP_MAX_US) {
                 st[r] = PS_LATE;              /* preempted: T is wrong, drop it */
                 padbring_diag.late++;
@@ -399,7 +403,7 @@ static void pad_sweep(void)
             }
         } else {
             st[r] = PS_TIMEOUT;
-            sr[r] = hadc2.Instance->SR;
+            sr[r] = hadc_paddle.Instance->SR;
             ok = false;
             any_err = true;
             padbring_diag.poll_timeouts++;
@@ -407,8 +411,8 @@ static void pad_sweep(void)
         prev_us = el[r];
 
         /* Check OVR before Stop: Stop doesn't clear it, but the next Start will. */
-        if (__HAL_ADC_GET_FLAG(&hadc2, ADC_FLAG_OVR)) padbring_diag.ovr_poll++;
-        (void)HAL_ADC_Stop(&hadc2);
+        if (__HAL_ADC_GET_FLAG(&hadc_paddle, ADC_FLAG_OVR)) padbring_diag.ovr_poll++;
+        (void)HAL_ADC_Stop(&hadc_paddle);
     }
     if (ok) padbring_diag.sweeps_ok++; else padbring_diag.sweeps_fail++;
 
@@ -460,7 +464,7 @@ static void pad_set_smp(ADC_TypeDef *adc, uint32_t smp)
  * tx_late. Busy-waits up to padbring_tmax_us per sweep. */
 static void pad_sweep_thresh(void)
 {
-    ADC_TypeDef *const adc = hadc2.Instance;
+    ADC_TypeDef *const adc = hadc_paddle.Instance;
     const uint32_t cpu    = pad_cyc_per_us;
     const uint32_t tmax   = padbring_tmax_us * cpu;
     uint32_t thr = (padbring_thresh_mv * 4095u) / PADBRING_VREF_MV;
@@ -684,13 +688,13 @@ static void pad_write_seq(ADC_TypeDef *adc, const uint8_t *seq, uint32_t n)
  * Everything else (CONT=1, SCAN=1, DDS=1, DMA stream setup) stays CubeMX. */
 static bool pad_ram_arm(bool was_armed)
 {
-    ADC_TypeDef *const adc = hadc2.Instance;
+    ADC_TypeDef *const adc = hadc_paddle.Instance;
     const uint32_t cfg = pad_ram_cfg_word();
     const bool dummy = (cfg & 1u) != 0u;
     uint8_t seq[2u * PADBRING_RANKS];
     uint32_t n = 0;
 
-    if (was_armed) (void)HAL_ADC_Stop_DMA(&hadc2);
+    if (was_armed) (void)HAL_ADC_Stop_DMA(&hadc_paddle);
 
     for (unsigned r = 0; r < PADBRING_RANKS; ++r) {
         if (dummy) seq[n++] = (uint8_t)PADBRING_DUMMY_CH;
@@ -699,7 +703,7 @@ static bool pad_ram_arm(bool was_armed)
     }
     if (dummy) pad_smp_set_ch(adc, PADBRING_DUMMY_CH, padbring_dummy_smp & 7u);
     pad_write_seq(adc, seq, n);
-    hadc2.Init.NbrOfConversion = n;          /* bookkeeping only; Start_DMA doesn't rewrite L */
+    hadc_paddle.Init.NbrOfConversion = n;          /* bookkeeping only; Start_DMA doesn't rewrite L */
 
     /* Dummy pin: driven low, or analog (externally tied). Unused when dummy=0. */
     {
@@ -746,7 +750,7 @@ static void pad_ram_sweep_thresh(void)
     uint32_t thr = (padbring_thresh_mv * 4095u) / PADBRING_VREF_MV;
     if (thr > 4095u) thr = 4095u;
     const volatile uint16_t *const buf = (const volatile uint16_t *)padbring_dma_buf;
-    DMA_Stream_TypeDef *const ds = hadc2.DMA_Handle->Instance;
+    DMA_Stream_TypeDef *const ds = hadc_paddle.DMA_Handle->Instance;
 
     if (!pad_rc_ok) { padbring_diag.sweeps_fail++; return; }
 
@@ -791,7 +795,7 @@ static void pad_ram_sweep_thresh(void)
         if (tx[r] < padbring_diag.tx_mn[r]) padbring_diag.tx_mn[r] = tx[r];
         if (tx[r] > padbring_diag.tx_mx[r]) padbring_diag.tx_mx[r] = tx[r];
     }
-    padbring_diag.ovr_dma = __HAL_ADC_GET_FLAG(&hadc2, ADC_FLAG_OVR) ? 1u : 0u;
+    padbring_diag.ovr_dma = __HAL_ADC_GET_FLAG(&hadc_paddle, ADC_FLAG_OVR) ? 1u : 0u;
     if (convs) padbring_diag.sweeps_ok++; else padbring_diag.sweeps_fail++;
 }
 
@@ -854,9 +858,9 @@ static void pad_ram_phase(void)
         /* Liveness: NDTR counts down every conversion, so two samples 10 ms
          * apart differ iff the stream is actually moving. A stream stuck on a
          * FIFO/transfer error holds NDTR constant. */
-        padbring_diag.ndtr_a = hadc2.DMA_Handle->Instance->NDTR;
+        padbring_diag.ndtr_a = hadc_paddle.DMA_Handle->Instance->NDTR;
         tx_thread_sleep(1);
-        padbring_diag.ndtr_b = hadc2.DMA_Handle->Instance->NDTR;
+        padbring_diag.ndtr_b = hadc_paddle.DMA_Handle->Instance->NDTR;
         padbring_diag.dma_alive = (padbring_diag.ndtr_a != padbring_diag.ndtr_b) && armed;
         padbring_fault_watch();
 
@@ -871,7 +875,7 @@ static void pad_ram_phase(void)
                 if (v > padbring_diag.mx[r]) padbring_diag.mx[r] = v;
             }
             pad_log_values("ram cur");
-            padbring_diag.ovr_dma = __HAL_ADC_GET_FLAG(&hadc2, ADC_FLAG_OVR) ? 1u : 0u;
+            padbring_diag.ovr_dma = __HAL_ADC_GET_FLAG(&hadc_paddle, ADC_FLAG_OVR) ? 1u : 0u;
             log_printf("ram ndtr %lu->%lu alive=%lu ovr=%lu ok=%lu fail=%lu\r\n",
                        (unsigned long)padbring_diag.ndtr_a,
                        (unsigned long)padbring_diag.ndtr_b,

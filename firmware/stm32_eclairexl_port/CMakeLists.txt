@@ -24,6 +24,22 @@ project(${CMAKE_PROJECT_NAME} C ASM)
 set(CMAKE_EXECUTABLE_SUFFIX .elf)
 
 message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
+
+# Board revision. Pin differences live in Board/ (see Board/board.h); the
+# CubeMX .ioc and generated code only hold what is common to all boards.
+set(TONNERE_BOARD "0.61" CACHE STRING "Tonnere board revision (0.51 or 0.61)")
+set_property(CACHE TONNERE_BOARD PROPERTY STRINGS 0.51 0.61)
+if(TONNERE_BOARD STREQUAL "0.51")
+    set(TONNERE_BOARD_REV 51)
+elseif(TONNERE_BOARD STREQUAL "0.61")
+    set(TONNERE_BOARD_REV 61)
+else()
+    message(FATAL_ERROR "TONNERE_BOARD must be 0.51 or 0.61 (got '${TONNERE_BOARD}')")
+endif()
+message(STATUS "Tonnere board: ${TONNERE_BOARD}")
+# Global, because main.h includes board.h and the CubeMX object libraries
+# (USBX, FileX, ...) compile against main.h too.
+add_compile_definitions(BOARD_REV=${TONNERE_BOARD_REV})
 message(STATUS "C compiler: ${CMAKE_C_COMPILER}")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
@@ -63,6 +79,7 @@ add_executable(${CMAKE_PROJECT_NAME})
 # CubeMX-generated library target, including HAL/CMSIS and, if enabled,
 # ThreadX/USBX/Middleware sources.
 add_subdirectory(cmake/stm32cubemx)
+target_include_directories(stm32cubemx INTERFACE ${CMAKE_SOURCE_DIR}/Board)
 
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     USE_HAL_DRIVER
@@ -102,6 +119,9 @@ target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
 
 # User sources can be added here if they are not already included by CubeMX.
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    Board/board.c
+    Board/board_adc.c
+    Board/board_usb_hs.c
     #AZURE_RTOS/App/thread_toggle.c
     #AZURE_RTOS/App/thread_memtest.c
     #AZURE_RTOS/App/logger.c

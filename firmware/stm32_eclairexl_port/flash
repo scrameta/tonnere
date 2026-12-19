@@ -1,1 +1,4 @@
-dfu-util -a 0 -s 0x08000000:leave -D ./build/firmware.bin
+#!/bin/sh
+# Usage: ./flash [build-dir]   e.g. ./flash build/Release-0.61
+BUILD="${1:-./build}"
+dfu-util -a 0 -s 0x08000000:leave -D "$BUILD/firmware.bin"

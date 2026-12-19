@@ -1,0 +1,8 @@
+Issues:
+a) S/PDIF has 5V and input from FPGA switched
+
+Layout:
+a) S/PDIF is too close to VGA and HDMI. Needs to be a little wider to fit connectors
+b) USB C ports have too short pins for the board. They were a right pain to finish soldering. Switch to another option that is suitable.
+
+  

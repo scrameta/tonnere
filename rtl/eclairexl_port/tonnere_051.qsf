@@ -1,0 +1,22 @@
+set_global_assignment -name TOP_LEVEL_ENTITY tonnere
+# Quartus revision for Tonnere board 0.51.
+# Shared settings and the file list are in tonnere_common.tcl. Pin locations are in pins_0.51.tcl.
+# Quartus may add new assignments to the end of this file when you change settings
+# in the GUI. Move anything board-independent into tonnere_common.tcl.
+
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1STD.0
+set_global_assignment -name PROJECT_CREATION_TIME_DATE "21:11:06  MARCH 29, 2026"
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
+
+source tonnere_common.tcl
+source pins_0.51.tcl
+
+# Selects the board-specific logic in tonnere.vhdl (video DAC, GPIO, S/PDIF).
+set_parameter -name BOARD_REV 51
+
+set_global_assignment -name EDA_SIMULATION_TOOL "Questa Altera FPGA (Verilog)"
+set_global_assignment -name EDA_TIME_SCALE "1 ps" -section_id eda_simulation
+set_global_assignment -name EDA_OUTPUT_DATA_FORMAT "VERILOG HDL" -section_id eda_simulation
+
+
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top

@@ -1806,13 +1806,14 @@ static void HCD_HC_OUT_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
       }
       else
       {
+        /* Tonnere: OUT retry after a transaction error is left to the
+           caller. HAL used to re-enable the channel here as well, without
+           reloading the TX FIFO, while the USBX glue also resubmits on
+           URB_NOTREADY for OUT; the double arm left the channel halted with
+           no status and control transfers through the HS hub hung (TT
+           errors are common there). The USBX resubmit reloads the FIFO and
+           keeps the split state right.  */
         hhcd->hc[chnum].urb_state = URB_NOTREADY;
-
-        /* re-activate the channel  */
-        tmpreg = USBx_HC(chnum)->HCCHAR;
-        tmpreg &= ~USB_OTG_HCCHAR_CHDIS;
-        tmpreg |= USB_OTG_HCCHAR_CHENA;
-        USBx_HC(chnum)->HCCHAR = tmpreg;
       }
     }
     else

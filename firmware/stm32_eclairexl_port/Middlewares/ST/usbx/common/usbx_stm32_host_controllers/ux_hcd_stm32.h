@@ -26,7 +26,7 @@
 /*  COMPONENT DEFINITION                                   RELEASE        */
 /*                                                                        */
 /*    ux_hcd_stm32.h                                      PORTABLE C      */
-/*                                                           6.0          */
+/*                                                           6.1.12       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -41,6 +41,13 @@
 /*    DATE              NAME                      DESCRIPTION             */
 /*                                                                        */
 /*  05-19-2020     Chaoqiong Xiao           Initial Version 6.0           */
+/*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            added standalone support,   */
+/*                                            resulting in version 6.1.10 */
+/*  07-29-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            added ISO transfer support, */
+/*                                            refined packet size manage, */
+/*                                            resulting in version 6.1.12 */
 /*                                                                        */
 /**************************************************************************/
 
@@ -52,38 +59,83 @@
 /* Define STM32 HCD generic definitions.  */
 
 
-#define UX_HCD_STM32_CONTROLLER                                 6
+#define UX_HCD_STM32_CONTROLLER                                 6U
 #ifndef UX_HCD_STM32_MAX_NB_CHANNELS
-#define UX_HCD_STM32_MAX_NB_CHANNELS                            12
+#define UX_HCD_STM32_MAX_NB_CHANNELS                            12U
 #endif /* UX_HCD_STM32_MAX_NB_CHANNELS */
-#define UX_HCD_STM32_NB_ROOT_PORTS                              1
-#define UX_HCD_STM32_NO_CHANNEL_ASSIGNED                        0xff
-#define UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_ATTACHED            0x01
-#define UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_DETACHED            0x02
-#define UX_HCD_STM32_CONTROLLER_FLAG_SOF                        0x04
-#define UX_HCD_STM32_CONTROLLER_FLAG_TRANSFER_DONE              0x08
-#define UX_HCD_STM32_CONTROLLER_FLAG_TRANSFER_ERROR             0x10
-#define UX_HCD_STM32_CONTROLLER_LOW_SPEED_DEVICE                0x20
-#define UX_HCD_STM32_CONTROLLER_FULL_SPEED_DEVICE               0x40
-#define UX_HCD_STM32_CONTROLLER_HIGH_SPEED_DEVICE               0x80
-#define UX_HCD_STM32_MAX_PACKET_COUNT                           256
 
-#define UX_HCD_STM32_ED_STATUS_FREE                             0x00
-#define UX_HCD_STM32_ED_STATUS_ALLOCATED                        0x01
-#define UX_HCD_STM32_ED_STATUS_ABORTED                          0x02
-#define UX_HCD_STM32_ED_STATUS_CONTROL_SETUP                    0x03
-#define UX_HCD_STM32_ED_STATUS_CONTROL_DATA_IN                  0x04
-#define UX_HCD_STM32_ED_STATUS_CONTROL_DATA_OUT                 0x05
-#define UX_HCD_STM32_ED_STATUS_CONTROL_STATUS_IN                0x06
-#define UX_HCD_STM32_ED_STATUS_CONTROL_STATUS_OUT               0x07
-#define UX_HCD_STM32_ED_STATUS_BULK_IN                          0x08
-#define UX_HCD_STM32_ED_STATUS_BULK_OUT                         0x09
-#define UX_HCD_STM32_ED_STATUS_PERIODIC_TRANSFER                0x0A
+#define UX_HCD_STM32_MAX_HUB_BINTERVAL                          8U
+#define UX_HCD_STM32_NB_ROOT_PORTS                              1U
+#define UX_HCD_STM32_NO_CHANNEL_ASSIGNED                        0xffU
+#define UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_ATTACHED            0x01U
+#define UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_DETACHED            0x02U
+#define UX_HCD_STM32_CONTROLLER_FLAG_SOF                        0x04U
+#define UX_HCD_STM32_CONTROLLER_FLAG_TRANSFER_DONE              0x08U
+#define UX_HCD_STM32_CONTROLLER_FLAG_TRANSFER_ERROR             0x10U
+#define UX_HCD_STM32_CONTROLLER_LOW_SPEED_DEVICE                0x20U
+#define UX_HCD_STM32_CONTROLLER_FULL_SPEED_DEVICE               0x40U
+#define UX_HCD_STM32_CONTROLLER_HIGH_SPEED_DEVICE               0x80U
+#define UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE              0x100U
+#define UX_HCD_STM32_MAX_PACKET_COUNT                           256U
+
+/* Define the root hub connect/disconnect debounce period in milliseconds.
+   A connect/disconnect edge is only reported to the host stack once the port has
+   been stable for this long, filtering mechanical contact bounce.
+
+   The period is measured with the USBX system tick (_ux_utility_time_get(), whose
+   rate is UX_PERIODIC_RATE), so the effective resolution is one UX tick. With the
+   default UX_PERIODIC_RATE of 100 (10 ms/tick) the minimum is a single tick
+   (~10 ms); raise UX_PERIODIC_RATE (e.g. 1000 for 1 ms/tick) for a finer debounce. */
+#ifndef UX_HCD_STM32_PORT_DEBOUNCE_MS
+#define UX_HCD_STM32_PORT_DEBOUNCE_MS                           10U
+#endif /* UX_HCD_STM32_PORT_DEBOUNCE_MS */
+
+/* Debounce period expressed in USB system ticks. */
+#define UX_HCD_STM32_PORT_DEBOUNCE_TICKS                        UX_MS_TO_TICK_NON_ZERO(UX_HCD_STM32_PORT_DEBOUNCE_MS)
+
+/* Define the root hub debounce timer control macros. The timer is only needed
+   while a connect or disconnect edge is being debounced, so it is created
+   deactivated and started/stopped around the debounce window. In standalone
+   builds there is no timer at all: the debounce is evaluated from the
+   UX_HCD_TASKS_RUN entry.  */
+#if !defined(UX_HOST_STANDALONE)
+
+#ifndef UX_HCD_STM32_TIMER_ACTIVATE
+#define UX_HCD_STM32_TIMER_ACTIVATE(t)                          tx_timer_activate(t)
+#endif /* UX_HCD_STM32_TIMER_ACTIVATE */
+
+#ifndef UX_HCD_STM32_TIMER_DEACTIVATE
+#define UX_HCD_STM32_TIMER_DEACTIVATE(t)                        tx_timer_deactivate(t)
+#endif /* UX_HCD_STM32_TIMER_DEACTIVATE */
+
+#else
+
+#define UX_HCD_STM32_TIMER_ACTIVATE(t)                          do{}while(0)
+#define UX_HCD_STM32_TIMER_DEACTIVATE(t)                        do{}while(0)
+
+#endif /* !defined(UX_HOST_STANDALONE) */
+
+#define UX_HCD_STM32_ED_STATUS_FREE                             0x00U
+#define UX_HCD_STM32_ED_STATUS_ALLOCATED                        0x01U
+#define UX_HCD_STM32_ED_STATUS_ABORTED                          0x02U
+#define UX_HCD_STM32_ED_STATUS_CONTROL_SETUP                    0x03U
+#define UX_HCD_STM32_ED_STATUS_CONTROL_DATA_IN                  0x04U
+#define UX_HCD_STM32_ED_STATUS_CONTROL_DATA_OUT                 0x05U
+#define UX_HCD_STM32_ED_STATUS_CONTROL_STATUS_IN                0x06U
+#define UX_HCD_STM32_ED_STATUS_CONTROL_STATUS_OUT               0x07U
+#define UX_HCD_STM32_ED_STATUS_BULK_IN                          0x08U
+#define UX_HCD_STM32_ED_STATUS_BULK_OUT                         0x09U
+#define UX_HCD_STM32_ED_STATUS_PERIODIC_TRANSFER                0x0AU
+#define UX_HCD_STM32_ED_STATUS_PENDING_MASK                     0x0FU
+#define UX_HCD_STM32_ED_STATUS_TRANSFER_DONE                    0x10U
+#define UX_HCD_STM32_ED_STATUS_ALIGNED_BUFFER_PENDING_FREE      0x11U
+#define UX_HCD_STM32_ED_STATUS_ALIGNED_BUFFER_FREE_DONE         0x12U
+
 
 
 /* Define STM32 static definition.  */
 
-#define UX_HCD_STM32_AVAILABLE_BANDWIDTH                        6000
+#define UX_HCD_STM32_AVAILABLE_BANDWIDTH                        6000U
 
 
 /* Define STM32 structure.  */
@@ -98,8 +150,13 @@ typedef struct UX_HCD_STM32_STRUCT
     UINT                                ux_hcd_stm32_queue_empty;
     UINT                                ux_hcd_stm32_periodic_scheduler_active;
     ULONG                               ux_hcd_stm32_controller_flag;
+    ULONG                               ux_hcd_stm32_rh_debounce_tick;
+    ULONG                               ux_hcd_stm32_rh_last_device_attached_status;
     HCD_HandleTypeDef                   *hcd_handle;
     struct UX_HCD_STM32_ED_STRUCT       *ux_hcd_stm32_periodic_ed_head;
+#if !defined(UX_HOST_STANDALONE)
+    UX_TIMER                            ux_hcd_stm32_rh_timer;
+#endif /* !defined(UX_HOST_STANDALONE) */
 } UX_HCD_STM32;
 
 
@@ -111,12 +168,87 @@ typedef struct UX_HCD_STM32_ED_STRUCT
     struct UX_HCD_STM32_ED_STRUCT       *ux_stm32_ed_next_ed;
     struct UX_ENDPOINT_STRUCT           *ux_stm32_ed_endpoint;
     struct UX_TRANSFER_STRUCT           *ux_stm32_ed_transfer_request;
+    UCHAR                               *ux_stm32_ed_setup;
+    UCHAR                               *ux_stm32_ed_data;
+    UCHAR                               *ux_stm32_ed_aligned_data;
+    USHORT                              ux_stm32_ed_saved_length;
+    USHORT                              ux_stm32_ed_saved_actual_length;
+    ULONG                               ux_stm32_ed_packet_length;
+    ULONG                               ux_stm32_ed_interval_mask;
+    ULONG                               ux_stm32_ed_interval_position;
+    ULONG                               ux_stm32_ed_current_ss_frame;
     UCHAR                               ux_stm32_ed_status;
     UCHAR                               ux_stm32_ed_channel;
-    UCHAR                               ux_stm32_ed_interval_mask;
-    UCHAR                               ux_stm32_ed_interval_position;
+    UCHAR                               ux_stm32_ed_dir;
+    UCHAR                               ux_stm32_ed_speed;
+    UCHAR                               ux_stm32_ed_type;
+    UCHAR                               ux_stm32_ed_sch_mode;
+    UCHAR                               ux_stm32_ed_data_free;
 } UX_HCD_STM32_ED;
 
+
+/* Tonnere: bring-up counters per controller, 0 = OTG_FS, 1 = OTG_HS. Written
+   from the OTG IRQ, read by the app's USB diag thread.  */
+typedef struct
+{
+    volatile ULONG  connect;
+    volatile ULONG  disconnect;
+    volatile ULONG  periodic_submit;
+    volatile ULONG  urb_done;
+    volatile ULONG  urb_notready;
+    volatile ULONG  urb_error;
+    volatile ULONG  urb_stall;
+    volatile ULONG  rearm;
+} UX_HCD_STM32_DIAG;
+extern UX_HCD_STM32_DIAG ux_hcd_stm32_diag[2];
+#define UX_HCD_STM32_DIAG_IDX(h)  (((h) -> Instance == USB_OTG_FS) ? 0 : 1)
+
+/* Tonnere: forget any split state left on a channel by an aborted or
+   timed-out transfer. HAL only clears do_csplit when a complete-split
+   finishes, so after an abort the next SETUP went out as a CSPLIT with no
+   matching SSPLIT and the request hung until the 10 s control timeout.  */
+static inline VOID _ux_hcd_stm32_split_reset(HCD_HandleTypeDef *h, UINT ch)
+{
+USB_OTG_HostChannelTypeDef *hc = (USB_OTG_HostChannelTypeDef *)
+        ((uint32_t) h -> Instance + USB_OTG_HOST_CHANNEL_BASE + ch * USB_OTG_HOST_CHANNEL_SIZE);
+
+    h -> hc[ch].do_csplit = 0U;
+    h -> hc[ch].ErrCnt = 0U;
+    h -> hc[ch].NyetErrCnt = 0U;
+    hc -> HCSPLT &= ~USB_OTG_HCSPLT_COMPLSPLT;
+}
+
+static inline VOID _ux_hcd_stm32_hub_info_set(HCD_HandleTypeDef *h, UINT ch, UCHAR hub_addr, UCHAR port)
+{
+    _ux_hcd_stm32_split_reset(h, ch);
+    (void) HAL_HCD_HC_SetHubInfo(h, (uint8_t) ch, hub_addr, port);
+}
+
+/* Tonnere: a control channel the core has disabled with nothing pending
+   while HAL still waits on it (armed-but-idle, or halted-and-not-ready).
+   Seen after transaction errors and with splits behind the HS hub; the
+   request would otherwise sit until the 10 s control timeout.  */
+static inline UINT _ux_hcd_stm32_channel_lost(HCD_HandleTypeDef *h, UINT ch)
+{
+USB_OTG_HostChannelTypeDef *hc = (USB_OTG_HostChannelTypeDef *)
+        ((uint32_t) h -> Instance + USB_OTG_HOST_CHANNEL_BASE + ch * USB_OTG_HOST_CHANNEL_SIZE);
+
+    if ((hc -> HCCHAR & USB_OTG_HCCHAR_CHENA) != 0U || hc -> HCINT != 0U)
+        return(0);
+    return(((h -> hc[ch].state == HC_IDLE) && (h -> hc[ch].urb_state == URB_IDLE)) ||
+           ((h -> hc[ch].state == HC_HALTED) && (h -> hc[ch].urb_state == URB_NOTREADY)));
+}
+
+/* Replay the channel's last transaction from scratch (fresh SSPLIT if it is
+   behind a TT). HAL keeps buffer, length, PID and direction in hc[].  */
+static inline VOID _ux_hcd_stm32_channel_rearm(HCD_HandleTypeDef *h, UINT ch)
+{
+    ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(h)].rearm++;
+    _ux_hcd_stm32_split_reset(h, ch);
+    h -> hc[ch].state = HC_IDLE;
+    h -> hc[ch].urb_state = URB_IDLE;
+    (void) USB_HC_StartXfer(h -> Instance, &h -> hc[ch], (uint8_t) h -> Init.dma_enable);
+}
 
 #define USBH_PID_SETUP                            0U
 #define USBH_PID_DATA                             1U
@@ -147,7 +279,13 @@ UINT                _ux_hcd_stm32_request_bulk_transfer(UX_HCD_STM32 *hcd_stm32,
 UINT                _ux_hcd_stm32_request_control_transfer(UX_HCD_STM32 *hcd_stm32, UX_TRANSFER *transfer_request);
 UINT                _ux_hcd_stm32_request_periodic_transfer(UX_HCD_STM32 *hcd_stm32, UX_TRANSFER *transfer_request);
 UINT                _ux_hcd_stm32_request_transfer(UX_HCD_STM32 *hcd_stm32, UX_TRANSFER *transfer_request);
+UINT                _ux_hcd_stm32_request_trans_prepare(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed, UX_TRANSFER *transfer);
+VOID                _ux_hcd_stm32_request_trans_finish(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed);
 UINT                _ux_hcd_stm32_transfer_abort(UX_HCD_STM32 *hcd_stm32, UX_TRANSFER *transfer_request);
+VOID                _ux_hcd_stm32_rh_debounce_run(UX_HCD_STM32 *hcd_stm32);
+#if !defined(UX_HOST_STANDALONE)
+VOID                _ux_hcd_stm32_rh_timer_function(ULONG hcd_stm32_addr);
+#endif /* !defined(UX_HOST_STANDALONE) */
 
 #define ux_hcd_stm32_initialize                      _ux_hcd_stm32_initialize
 #define ux_hcd_stm32_interrupt_handler               _ux_hcd_stm32_interrupt_handler

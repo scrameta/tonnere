@@ -30,13 +30,16 @@
 #include "ux_hcd_stm32.h"
 #include "ux_host_stack.h"
 
+/* Tonnere: see ux_hcd_stm32.h.  */
+UX_HCD_STM32_DIAG ux_hcd_stm32_diag[2];
+
 
 /**************************************************************************/
 /*                                                                        */
 /*  FUNCTION                                               RELEASE        */
 /*                                                                        */
 /*    HAL_HCD_Connect_Callback                            PORTABLE C      */
-/*                                                           6.0          */
+/*                                                           6.1.10       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -66,6 +69,9 @@
 /*    DATE              NAME                      DESCRIPTION             */
 /*                                                                        */
 /*  05-19-2020     Chaoqiong Xiao           Initial Version 6.0           */
+/*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            refined macros names,       */
+/*                                            resulting in version 6.1.10 */
 /*                                                                        */
 /**************************************************************************/
 void HAL_HCD_Connect_Callback(HCD_HandleTypeDef *hhcd)
@@ -73,21 +79,37 @@ void HAL_HCD_Connect_Callback(HCD_HandleTypeDef *hhcd)
 
 UX_HCD              *hcd;
 UX_HCD_STM32        *hcd_stm32;
+UX_INTERRUPT_SAVE_AREA
+
+    ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hhcd)].connect++;  /* Tonnere */
 
 
     /* Get the pointer to the HCD & HCD_STM32.  */
     hcd = (UX_HCD*)hhcd -> pData;
     hcd_stm32 = (UX_HCD_STM32*)hcd -> ux_hcd_controller_hardware;
 
-    /* Something happened on the root hub port. Signal it to the root hub     thread.  */
-    hcd -> ux_hcd_root_hub_signal[0]++;
-
-    /* The controller has issued a ATTACH Root HUB signal.  */
+    /* This callback runs in ISR context. Keep it minimal: record the raw ATTACH
+       state and (re)start the debounce quiet period. The connect edge is only
+       reported to the root hub thread later, from _ux_hcd_stm32_rh_debounce_run(),
+       once the port has gone quiet (no further edge) for a full debounce window.  */
+    UX_DISABLE
     hcd_stm32 -> ux_hcd_stm32_controller_flag |= UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_ATTACHED;
     hcd_stm32 -> ux_hcd_stm32_controller_flag &= ~UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_DETACHED;
 
-    /* Wake up the root hub thread.  */
-    _ux_utility_semaphore_put(&_ux_system_host -> ux_system_host_enum_semaphore);
+    hcd_stm32 -> ux_hcd_stm32_rh_debounce_tick = _ux_utility_time_get();
+
+    if ((hcd_stm32 -> ux_hcd_stm32_controller_flag & UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE) == 0U)
+    {
+        hcd_stm32 -> ux_hcd_stm32_controller_flag |= UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE;
+        UX_RESTORE
+
+        /* Start the debounce timer, it only runs while a window is pending.  */
+        UX_HCD_STM32_TIMER_ACTIVATE(&hcd_stm32 -> ux_hcd_stm32_rh_timer);
+    }
+    else
+    {
+        UX_RESTORE
+    }
 }
 
 
@@ -96,7 +118,7 @@ UX_HCD_STM32        *hcd_stm32;
 /*  FUNCTION                                               RELEASE        */
 /*                                                                        */
 /*    HAL_HCD_Disconnect_Callback                         PORTABLE C      */
-/*                                                           6.0          */
+/*                                                           6.1.10       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -126,6 +148,9 @@ UX_HCD_STM32        *hcd_stm32;
 /*    DATE              NAME                      DESCRIPTION             */
 /*                                                                        */
 /*  05-19-2020     Chaoqiong Xiao           Initial Version 6.0           */
+/*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            refined macros names,       */
+/*                                            resulting in version 6.1.10 */
 /*                                                                        */
 /**************************************************************************/
 void HAL_HCD_Disconnect_Callback(HCD_HandleTypeDef *hhcd)
@@ -133,21 +158,37 @@ void HAL_HCD_Disconnect_Callback(HCD_HandleTypeDef *hhcd)
 
 UX_HCD              *hcd;
 UX_HCD_STM32        *hcd_stm32;
+UX_INTERRUPT_SAVE_AREA
+
+    ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hhcd)].disconnect++;  /* Tonnere */
 
 
     /* Get the pointer to the HCD & HCD_STM32.  */
     hcd = (UX_HCD*)hhcd -> pData;
     hcd_stm32 = (UX_HCD_STM32*)hcd -> ux_hcd_controller_hardware;
 
-    /* Something happened on the root hub port. Signal it to the root hub     thread.  */
-    hcd -> ux_hcd_root_hub_signal[0]++;
-
-    /* The controller has issued a DETACH Root HUB signal.  */
+    /* This callback runs in ISR context. Keep it minimal: record the raw DETACH
+       state and (re)start the debounce quiet period. The disconnect edge is only
+       reported to the root hub thread later, from _ux_hcd_stm32_rh_debounce_run(),
+       once the port has gone quiet (no further edge) for a full debounce window.  */
+    UX_DISABLE
     hcd_stm32 -> ux_hcd_stm32_controller_flag |= UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_DETACHED;
     hcd_stm32 -> ux_hcd_stm32_controller_flag &= ~UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_ATTACHED;
 
-    /* Wake up the root hub thread.  */
-    _ux_utility_semaphore_put(&_ux_system_host -> ux_system_host_enum_semaphore);
+    hcd_stm32 -> ux_hcd_stm32_rh_debounce_tick = _ux_utility_time_get();
+
+    if ((hcd_stm32 -> ux_hcd_stm32_controller_flag & UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE) == 0U)
+    {
+        hcd_stm32 -> ux_hcd_stm32_controller_flag |= UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE;
+        UX_RESTORE
+
+        /* Start the debounce timer, it only runs while a window is pending.  */
+        UX_HCD_STM32_TIMER_ACTIVATE(&hcd_stm32 -> ux_hcd_stm32_rh_timer);
+    }
+    else
+    {
+        UX_RESTORE
+    }
 }
 
 
@@ -155,8 +196,189 @@ UX_HCD_STM32        *hcd_stm32;
 /*                                                                        */
 /*  FUNCTION                                               RELEASE        */
 /*                                                                        */
+/*    _ux_hcd_stm32_rh_debounce_run                       PORTABLE C      */
+/*                                                           6.4.0        */
+/*  AUTHOR                                                                */
+/*                                                                        */
+/*    STMicroelectronics                                                  */
+/*                                                                        */
+/*  DESCRIPTION                                                           */
+/*                                                                        */
+/*    This function evaluates the root hub connect/disconnect debounce    */
+/*    outside of USB interrupt context. Once the port has been stable for */
+/*    UX_HCD_STM32_PORT_DEBOUNCE_MS, the settled attach state is compared */
+/*    against the last reported state and, only if it changed, a single   */
+/*    signal is posted to the root hub thread. This keeps                 */
+/*    ux_hcd_root_hub_signal[] consistent with the host stack while       */
+/*    filtering mechanical contact bounce.                                */
+/*                                                                        */
+/*  INPUT                                                                 */
+/*                                                                        */
+/*    hcd_stm32                             Pointer to STM32 HCD          */
+/*                                                                        */
+/*  OUTPUT                                                                */
+/*                                                                        */
+/*    None                                                                */
+/*                                                                        */
+/*  CALLS                                                                 */
+/*                                                                        */
+/*    _ux_utility_time_get                  Get current system tick       */
+/*    _ux_utility_time_elapsed              Compute elapsed ticks         */
+/*    _ux_host_semaphore_put                Put semaphore                 */
+/*                                                                        */
+/*  CALLED BY                                                             */
+/*                                                                        */
+/*    _ux_hcd_stm32_rh_timer_function       RTOS debounce timer           */
+/*    _ux_hcd_stm32_entry                   Standalone task run           */
+/*                                                                        */
+/*  RELEASE HISTORY                                                       */
+/*                                                                        */
+/*    DATE              NAME                      DESCRIPTION             */
+/*                                                                        */
+/*  07-01-2026     STMicroelectronics       Initial Version 6.4.0         */
+/*                                                                        */
+/**************************************************************************/
+VOID  _ux_hcd_stm32_rh_debounce_run(UX_HCD_STM32 *hcd_stm32)
+{
+
+UX_HCD              *hcd;
+ULONG               edge_tick;
+ULONG               device_attached_status;
+UX_INTERRUPT_SAVE_AREA
+
+
+    /* Nothing to do unless a connect/disconnect edge is pending debounce.  */
+    UX_DISABLE
+    if ((hcd_stm32 -> ux_hcd_stm32_controller_flag & UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE) == 0U)
+    {
+        UX_RESTORE
+        return;
+    }
+
+    /* Snapshot the timestamp of the first edge of this debounce window.  */
+    edge_tick = hcd_stm32 -> ux_hcd_stm32_rh_debounce_tick;
+    UX_RESTORE
+
+    if (_ux_utility_time_elapsed(edge_tick, _ux_utility_time_get()) < UX_HCD_STM32_PORT_DEBOUNCE_TICKS)
+        return;
+
+    /* The window elapsed. Consume the pending debounce and latch the settled attach
+       state (the most recent value written by the connect/disconnect callbacks).  */
+    UX_DISABLE
+    hcd_stm32 -> ux_hcd_stm32_controller_flag &= ~UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE;
+
+    if ((hcd_stm32 -> ux_hcd_stm32_controller_flag & UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_ATTACHED) != 0U)
+    {
+      device_attached_status = UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_ATTACHED;
+    }
+    else
+    {
+      device_attached_status = UX_HCD_STM32_CONTROLLER_FLAG_DEVICE_DETACHED;
+    }
+    UX_RESTORE
+
+    /* The window is closed, the timer has nothing left to evaluate until a new
+       connect/disconnect edge arms another window.  */
+    UX_HCD_STM32_TIMER_DEACTIVATE(&hcd_stm32 -> ux_hcd_stm32_rh_timer);
+
+    /* A new edge may have re-armed a window while the timer was being stopped.
+       Restart it in that case, otherwise the new window would never be evaluated.  */
+    UX_DISABLE
+    if ((hcd_stm32 -> ux_hcd_stm32_controller_flag & UX_HCD_STM32_CONTROLLER_FLAG_PORT_DEBOUNCE) != 0U)
+    {
+        UX_RESTORE
+        UX_HCD_STM32_TIMER_ACTIVATE(&hcd_stm32 -> ux_hcd_stm32_rh_timer);
+    }
+    else
+    {
+        UX_RESTORE
+    }
+
+    /* Only signal the root hub thread when the settled state actually differs from
+       what was last reported. This yields exactly one root-hub signal per real,
+       debounced connect or disconnect.  */
+    if (device_attached_status != hcd_stm32 -> ux_hcd_stm32_rh_last_device_attached_status)
+    {
+
+        /* Store the newly reported state.  */
+        hcd_stm32 -> ux_hcd_stm32_rh_last_device_attached_status = device_attached_status;
+
+        /* Point to the generic HCD.  */
+        hcd = hcd_stm32 -> ux_hcd_stm32_hcd_owner;
+
+        /* Something settled on the root hub port. Signal it to the root hub thread. */
+        UX_DISABLE
+        hcd -> ux_hcd_root_hub_signal[0]++;
+        UX_RESTORE
+
+        /* Wake up the root hub thread.  */
+        _ux_host_semaphore_put(&_ux_system_host -> ux_system_host_enum_semaphore);
+    }
+}
+
+
+#if !defined(UX_HOST_STANDALONE)
+/**************************************************************************/
+/*                                                                        */
+/*  FUNCTION                                               RELEASE        */
+/*                                                                        */
+/*    _ux_hcd_stm32_rh_timer_function                     PORTABLE C      */
+/*                                                           6.4.0        */
+/*  AUTHOR                                                                */
+/*                                                                        */
+/*    STMicroelectronics                                                  */
+/*                                                                        */
+/*  DESCRIPTION                                                           */
+/*                                                                        */
+/*    This function is the expiration handler of the periodic root hub    */
+/*    debounce timer (RTOS builds). It runs in RTOS timer context, not in */
+/*    USB interrupt context, and evaluates the connect/disconnect         */
+/*    debounce for the controller.                                        */
+/*                                                                        */
+/*  INPUT                                                                 */
+/*                                                                        */
+/*    hcd_stm32_addr                       Pointer to STM32 HCD           */
+/*                                                                        */
+/*  OUTPUT                                                                */
+/*                                                                        */
+/*    None                                                                */
+/*                                                                        */
+/*  CALLS                                                                 */
+/*                                                                        */
+/*    _ux_hcd_stm32_rh_debounce_run         Evaluate debounce             */
+/*                                                                        */
+/*  CALLED BY                                                             */
+/*                                                                        */
+/*    RTOS timer                                                          */
+/*                                                                        */
+/*  RELEASE HISTORY                                                       */
+/*                                                                        */
+/*    DATE              NAME                      DESCRIPTION             */
+/*                                                                        */
+/*  07-01-2026     STMicroelectronics       Initial Version 6.4.0         */
+/*                                                                        */
+/**************************************************************************/
+VOID  _ux_hcd_stm32_rh_timer_function(ULONG hcd_stm32_addr)
+{
+
+UX_HCD_STM32        *hcd_stm32;
+
+
+    /* Recover the STM32 HCD pointer from the timer.  */
+    UX_TIMER_EXTENSION_PTR_GET(hcd_stm32, UX_HCD_STM32, hcd_stm32_addr)
+
+    /* Evaluate the connect/disconnect debounce outside of USB ISR context.  */
+    _ux_hcd_stm32_rh_debounce_run(hcd_stm32);
+}
+#endif /* !defined(UX_HOST_STANDALONE) */
+
+
+/**************************************************************************/
+/*                                                                        */
+/*  FUNCTION                                               RELEASE        */
+/*                                                                        */
 /*    HAL_HCD_Disconnect_Callback                         PORTABLE C      */
-/*                                                           6.0          */
+/*                                                           6.1.12       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -189,6 +411,13 @@ UX_HCD_STM32        *hcd_stm32;
 /*    DATE              NAME                      DESCRIPTION             */
 /*                                                                        */
 /*  05-19-2020     Chaoqiong Xiao           Initial Version 6.0           */
+/*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            refined macros names,       */
+/*                                            added standalone support,   */
+/*                                            resulting in version 6.1.10 */
+/*  07-29-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            added ISO transfer support, */
+/*                                            resulting in version 6.1.12 */
 /*                                                                        */
 /**************************************************************************/
 void HAL_HCD_HC_NotifyURBChange_Callback(HCD_HandleTypeDef *hhcd, uint8_t chnum, HCD_URBStateTypeDef urb_state)
@@ -198,7 +427,17 @@ UX_HCD              *hcd;
 UX_HCD_STM32        *hcd_stm32;
 UX_HCD_STM32_ED     *ed;
 UX_TRANSFER         *transfer_request;
+UX_TRANSFER         *transfer_next;
 
+
+    /* Tonnere: bring-up counters.  */
+    {
+        UX_HCD_STM32_DIAG *d = &ux_hcd_stm32_diag[UX_HCD_STM32_DIAG_IDX(hhcd)];
+        if (urb_state == URB_DONE)          d -> urb_done++;
+        else if (urb_state == URB_NOTREADY) d -> urb_notready++;
+        else if (urb_state == URB_ERROR)    d -> urb_error++;
+        else if (urb_state == URB_STALL)    d -> urb_stall++;
+    }
 
     /* Check the URB state.  */
     if (urb_state == URB_DONE || urb_state == URB_STALL || urb_state == URB_ERROR || urb_state == URB_NOTREADY)
@@ -218,17 +457,15 @@ UX_TRANSFER         *transfer_request;
         /* Check if ED is still valid.  */
         if (ed == UX_NULL)
         {
-
             return;
         }
 
         /* Get transfer request.  */
         transfer_request = ed -> ux_stm32_ed_transfer_request;
 
-        /* Check if ED is still valid.  */
+        /* Check if request is still valid.  */
         if (transfer_request == UX_NULL)
         {
-
             return;
         }
 
@@ -244,39 +481,97 @@ UX_TRANSFER         *transfer_request;
                 /* Set the completion code to stalled.  */
                 transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_STALLED;
                 break;
+
             case URB_DONE:
 
                 /* Check the request direction.  */
-                if ((((ed->ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes) & UX_MASK_ENDPOINT_TYPE) != UX_CONTROL_ENDPOINT) &&
-                    (transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN)
+                if (ed -> ux_stm32_ed_dir == 1)
                 {
+                  if ((ed -> ux_stm32_ed_type == EP_TYPE_CTRL) || (ed -> ux_stm32_ed_type == EP_TYPE_BULK))
+                  {
+                    /* Get transfer size for receiving direction. */
+                    transfer_request -> ux_transfer_request_actual_length += HAL_HCD_HC_GetXferCount(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
 
-                    /* Get transfer size for receiving direction.  */
+                    /* Check if there is more data to be received. */
+                    if ((transfer_request -> ux_transfer_request_requested_length > transfer_request -> ux_transfer_request_actual_length) &&
+                       (HAL_HCD_HC_GetXferCount(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel) == ed->ux_stm32_ed_endpoint->ux_endpoint_descriptor.wMaxPacketSize))
+                    {
+                      /* Adjust the transmit length.  */
+                      ed -> ux_stm32_ed_packet_length = UX_MIN(ed->ux_stm32_ed_endpoint->ux_endpoint_descriptor.wMaxPacketSize,
+                                                               transfer_request -> ux_transfer_request_requested_length - transfer_request -> ux_transfer_request_actual_length);
+
+                      /* Submit the transmit request.  */
+                      HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel,
+                                               1U,
+                                               ed -> ux_stm32_ed_type,
+                                               USBH_PID_DATA,
+                                               ed -> ux_stm32_ed_data + transfer_request -> ux_transfer_request_actual_length,
+                                               ed -> ux_stm32_ed_packet_length, 0);
+                      return;
+                    }
+                  }
+                  else
+                  {
+                    /* Get transfer size for receiving direction. */
                     transfer_request -> ux_transfer_request_actual_length = HAL_HCD_HC_GetXferCount(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel);
+                  }
                 }
 
-                /* Check if the request is for bulk OUT or control OUT.  */
-                if ((((ed -> ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes) & UX_MASK_ENDPOINT_TYPE) == UX_BULK_ENDPOINT ||
-                     ((ed -> ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes) & UX_MASK_ENDPOINT_TYPE) == UX_CONTROL_ENDPOINT) &&
-                     (transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_OUT)
+                /* Check if the request is for OUT transfer.  */
+                if (ed -> ux_stm32_ed_dir == 0U)
                 {
 
+#if defined (USBH_HAL_HUB_SPLIT_SUPPORTED)
+                  if ((hcd_stm32->hcd_handle->hc[ed -> ux_stm32_ed_channel].do_ssplit == 1U) && (ed -> ux_stm32_ed_type == EP_TYPE_ISOC) &&
+                      (ed -> ux_stm32_ed_packet_length > hcd_stm32->hcd_handle->hc[ed -> ux_stm32_ed_channel].max_packet))
+                  {
+                    /* Update actual transfer length with ISOC max packet size for split transaction  */
+                    transfer_request -> ux_transfer_request_actual_length += hcd_stm32->hcd_handle->hc[ed -> ux_stm32_ed_channel].max_packet;
+                  }
+                  else
+#endif /*defined (USBH_HAL_HUB_SPLIT_SUPPORTED) */
+                  {
                     /* Update actual transfer length.  */
-                    transfer_request -> ux_transfer_request_actual_length += transfer_request -> ux_transfer_request_packet_length;
+                    transfer_request -> ux_transfer_request_actual_length += ed -> ux_stm32_ed_packet_length;
+                  }
 
                     /* Check if there is more data to send.  */
-                    if (transfer_request -> ux_transfer_request_requested_length > transfer_request -> ux_transfer_request_actual_length)
+                    if (transfer_request -> ux_transfer_request_requested_length >
+                        transfer_request -> ux_transfer_request_actual_length)
                     {
 
+#if defined (USBH_HAL_HUB_SPLIT_SUPPORTED)
+                      if ((hcd_stm32->hcd_handle->hc[ed -> ux_stm32_ed_channel].do_ssplit == 1U) && (ed -> ux_stm32_ed_type == EP_TYPE_ISOC) &&
+                          (ed -> ux_stm32_ed_packet_length > hcd_stm32->hcd_handle->hc[ed -> ux_stm32_ed_channel].max_packet))
+                      {
                         /* Adjust the transmit length.  */
-                        transfer_request -> ux_transfer_request_packet_length = UX_MIN(ed->ux_stm32_ed_endpoint->ux_endpoint_descriptor.wMaxPacketSize,
-                                transfer_request -> ux_transfer_request_requested_length - transfer_request -> ux_transfer_request_actual_length);
+                        ed -> ux_stm32_ed_packet_length = transfer_request -> ux_transfer_request_packet_length - \
+                                                          hcd_stm32->hcd_handle->hc[ed -> ux_stm32_ed_channel].max_packet;
 
                         /* Submit the transmit request.  */
                         HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel,
-                                 0, EP_TYPE_BULK, USBH_PID_DATA,
-                                 transfer_request->ux_transfer_request_data_pointer + transfer_request -> ux_transfer_request_actual_length,
-                                 transfer_request -> ux_transfer_request_packet_length, 0);
+                                                 0, ed -> ux_stm32_ed_type, USBH_PID_DATA,
+                                                 ed -> ux_stm32_ed_data + transfer_request -> ux_transfer_request_actual_length,
+                                                 ed -> ux_stm32_ed_packet_length, 0);
+                        return;
+                      }
+#endif /* defined (USBH_HAL_HUB_SPLIT_SUPPORTED) */
+
+                        /* Periodic transfer that needs schedule is not started here.  */
+                        if (ed -> ux_stm32_ed_sch_mode)
+                            return;
+
+                        /* Adjust the transmit length.  */
+                        ed -> ux_stm32_ed_packet_length =
+                            UX_MIN(transfer_request -> ux_transfer_request_packet_length,
+                                   transfer_request -> ux_transfer_request_requested_length -
+                                   transfer_request -> ux_transfer_request_actual_length);
+
+                        /* Submit the transmit request.  */
+                        HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel,
+                                                 0, ed -> ux_stm32_ed_type, USBH_PID_DATA,
+                                                 ed -> ux_stm32_ed_data + transfer_request -> ux_transfer_request_actual_length,
+                                                 ed -> ux_stm32_ed_packet_length, 0);
                         return;
                     }
                 }
@@ -284,26 +579,83 @@ UX_TRANSFER         *transfer_request;
                 /* Set the completion code to SUCCESS.  */
                 transfer_request -> ux_transfer_request_completion_code =  UX_SUCCESS;
                 break;
+
             default:
                 /* Set the completion code to transfer error.  */
                 transfer_request -> ux_transfer_request_completion_code =  UX_TRANSFER_ERROR;
             }
 
+            /* Finish current transfer.  */
+            _ux_hcd_stm32_request_trans_finish(hcd_stm32, ed);
+
             /* Move to next transfer.  */
-            ed -> ux_stm32_ed_transfer_request = transfer_request -> ux_transfer_request_next_transfer_request;
+            transfer_next = transfer_request -> ux_transfer_request_next_transfer_request;
+            ed -> ux_stm32_ed_transfer_request = transfer_next;
+
+            /* If there is transfer to start, start it.  */
+            if (transfer_next)
+            {
+
+                /* If transfer is not started by schedular, start here.  */
+                if (!ed -> ux_stm32_ed_sch_mode)
+                {
+
+                    /* For ISO OUT, packet size is from request variable,
+                    * otherwise, use request length.  */
+                    if ((ed -> ux_stm32_ed_type == EP_TYPE_ISOC) && (ed -> ux_stm32_ed_dir == 0))
+                        ed -> ux_stm32_ed_packet_length = transfer_next -> ux_transfer_request_packet_length;
+                    else
+                        ed -> ux_stm32_ed_packet_length = transfer_next -> ux_transfer_request_requested_length;
+
+                    /* Prepare transactions.  */
+                    _ux_hcd_stm32_request_trans_prepare(hcd_stm32, ed, transfer_next);
+
+                    /* Call HAL driver to submit the transfer request.  */
+                    HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel,
+                                             ed -> ux_stm32_ed_dir,
+                                             ed -> ux_stm32_ed_type, USBH_PID_DATA,
+                                             ed -> ux_stm32_ed_data + transfer_next -> ux_transfer_request_actual_length,
+                                             ed -> ux_stm32_ed_packet_length, 0);
+                }
+            }
+            else
+            {
+
+                /* Transfer not continued, periodic needs re-schedule.  */
+                if ((ed -> ux_stm32_ed_type == EP_TYPE_INTR) ||
+                    (ed -> ux_stm32_ed_type == EP_TYPE_ISOC))
+                    ed -> ux_stm32_ed_sch_mode = 1;
+            }
+
+#if defined(UX_HOST_STANDALONE)
+            transfer_request -> ux_transfer_request_status = UX_TRANSFER_STATUS_COMPLETED;
+            ed -> ux_stm32_ed_status |= UX_HCD_STM32_ED_STATUS_TRANSFER_DONE;
+#endif /* defined(UX_HOST_STANDALONE) */
 
             /* Invoke callback function.  */
             if (transfer_request -> ux_transfer_request_completion_function)
                 transfer_request -> ux_transfer_request_completion_function(transfer_request);
 
             /* Wake up the transfer request thread.  */
-            _ux_utility_semaphore_put(&transfer_request -> ux_transfer_request_semaphore);
+            _ux_host_semaphore_put(&transfer_request -> ux_transfer_request_semaphore);
 
         }
         else
         {
 
             /* Handle URB_NOTREADY state here.  */
+
+            /* If interrupt transfer is not started by schedular, start here.  */
+            if ((!ed -> ux_stm32_ed_sch_mode) && (ed -> ux_stm32_ed_type == EP_TYPE_INTR))
+            {
+              /* Call HAL driver to re-submit the transfer request.  */
+              HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel,
+                                       ed -> ux_stm32_ed_dir,
+                                       ed -> ux_stm32_ed_type, USBH_PID_DATA,
+                                       ed -> ux_stm32_ed_data + transfer_request -> ux_transfer_request_actual_length,
+                                       ed -> ux_stm32_ed_packet_length, 0);
+            }
+
             /* Check if we need to retry the transfer by checking the status.  */
             if ((ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_SETUP) ||
                 (ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_DATA_OUT) ||
@@ -315,8 +667,8 @@ UX_TRANSFER         *transfer_request;
                 HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel, 0,
                                         ((ed -> ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes) & UX_MASK_ENDPOINT_TYPE) == UX_BULK_ENDPOINT ? EP_TYPE_BULK : EP_TYPE_CTRL,
                                          ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_SETUP ? USBH_PID_SETUP : USBH_PID_DATA,
-                                         transfer_request -> ux_transfer_request_data_pointer + transfer_request -> ux_transfer_request_actual_length,
-                                         transfer_request -> ux_transfer_request_packet_length, 0);
+                                         ed -> ux_stm32_ed_data + transfer_request -> ux_transfer_request_actual_length,
+                                         ed -> ux_stm32_ed_packet_length, 0);
             }
 
         }
@@ -329,7 +681,7 @@ UX_TRANSFER         *transfer_request;
 /*  FUNCTION                                               RELEASE        */
 /*                                                                        */
 /*    HAL_HCD_SOF_Callback                                PORTABLE C      */
-/*                                                           6.0          */
+/*                                                           6.1.10       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -359,6 +711,9 @@ UX_TRANSFER         *transfer_request;
 /*    DATE              NAME                      DESCRIPTION             */
 /*                                                                        */
 /*  05-19-2020     Chaoqiong Xiao           Initial Version 6.0           */
+/*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            refined macros names,       */
+/*                                            resulting in version 6.1.10 */
 /*                                                                        */
 /**************************************************************************/
 void HAL_HCD_SOF_Callback(HCD_HandleTypeDef *hhcd)
@@ -378,6 +733,6 @@ UX_HCD_STM32        *hcd_stm32;
         hcd -> ux_hcd_thread_signal++;
 
         /* Wake up the scheduler.  */
-        _ux_utility_semaphore_put(&_ux_system_host -> ux_system_host_hcd_semaphore);
+        _ux_host_semaphore_put(&_ux_system_host -> ux_system_host_hcd_semaphore);
     }
 }
