@@ -34,7 +34,7 @@
 /*  FUNCTION                                               RELEASE        */ 
 /*                                                                        */ 
 /*    _ux_host_stack_configuration_interface_get          PORTABLE C      */ 
-/*                                                           6.1          */
+/*                                                           6.1.12       */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -73,11 +73,15 @@
 /*  05-19-2020     Chaoqiong Xiao           Initial Version 6.0           */
 /*  09-30-2020     Chaoqiong Xiao           Modified comment(s),          */
 /*                                            resulting in version 6.1    */
+/*  07-29-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            fixed parameter/variable    */
+/*                                            names conflict C++ keyword, */
+/*                                            resulting in version 6.1.12 */
 /*                                                                        */
 /**************************************************************************/
 UINT  _ux_host_stack_configuration_interface_get(UX_CONFIGURATION *configuration, 
                                                 UINT interface_index, UINT alternate_setting_index,
-                                                UX_INTERFACE **interface)
+                                                UX_INTERFACE **ux_interface)
 {
     
 UINT                current_interface_number;
@@ -128,7 +132,7 @@ UX_INTERFACE        *current_interface;
 
                     /* We have found the right interface/alternate setting combination. Set the
                        interface return pointer.  */
-                    *interface =  current_interface;
+                    *ux_interface =  current_interface;
 
                     /* Return success to caller.  */
                     return(UX_SUCCESS);
@@ -153,7 +157,7 @@ UX_INTERFACE        *current_interface;
                         _ux_system_error_handler(UX_SYSTEM_LEVEL_THREAD, UX_SYSTEM_CONTEXT_ENUMERATOR, UX_INTERFACE_HANDLE_UNKNOWN);
 
                         /* If trace is enabled, insert this event into the trace buffer.  */
-                        UX_TRACE_IN_LINE_INSERT(UX_TRACE_ERROR, UX_INTERFACE_HANDLE_UNKNOWN, interface, 0, 0, UX_TRACE_ERRORS, 0, 0)
+                        UX_TRACE_IN_LINE_INSERT(UX_TRACE_ERROR, UX_INTERFACE_HANDLE_UNKNOWN, ux_interface, 0, 0, UX_TRACE_ERRORS, 0, 0)
 
                         return(UX_INTERFACE_HANDLE_UNKNOWN);
                     }                    
@@ -177,9 +181,65 @@ UX_INTERFACE        *current_interface;
     _ux_system_error_handler(UX_SYSTEM_LEVEL_THREAD, UX_SYSTEM_CONTEXT_ENUMERATOR, UX_INTERFACE_HANDLE_UNKNOWN);
 
     /* If trace is enabled, insert this event into the trace buffer.  */
-    UX_TRACE_IN_LINE_INSERT(UX_TRACE_ERROR, UX_INTERFACE_HANDLE_UNKNOWN, interface, 0, 0, UX_TRACE_ERRORS, 0, 0)
+    UX_TRACE_IN_LINE_INSERT(UX_TRACE_ERROR, UX_INTERFACE_HANDLE_UNKNOWN, ux_interface, 0, 0, UX_TRACE_ERRORS, 0, 0)
 
     /* Didn't find the right interface/alternate setting, return an error!  */
     return(UX_INTERFACE_HANDLE_UNKNOWN);
 }
 
+
+/**************************************************************************/
+/*                                                                        */
+/*  FUNCTION                                               RELEASE        */
+/*                                                                        */
+/*    _uxe_host_stack_configuration_interface_get         PORTABLE C      */
+/*                                                           6.3.0        */
+/*  AUTHOR                                                                */
+/*                                                                        */
+/*    Chaoqiong Xiao, Microsoft Corporation                               */
+/*                                                                        */
+/*  DESCRIPTION                                                           */
+/*                                                                        */
+/*    This function checks errors in host stack interface get function    */
+/*    call.                                                               */
+/*                                                                        */
+/*  INPUT                                                                 */
+/*                                                                        */
+/*    configuration                         Pointer to configuration      */
+/*    interface_index                       Index of interface            */
+/*    alternate_setting_index               Index of alternate setting    */
+/*    interface                             Destination of interface      */
+/*                                                                        */
+/*  OUTPUT                                                                */
+/*                                                                        */
+/*    None                                                                */
+/*                                                                        */
+/*  CALLS                                                                 */
+/*                                                                        */
+/*    _ux_host_stack_configuration_interface_get                          */
+/*                                          Host stack interface get      */
+/*                                                                        */
+/*  CALLED BY                                                             */
+/*                                                                        */
+/*    Application                                                         */
+/*                                                                        */
+/*  RELEASE HISTORY                                                       */
+/*                                                                        */
+/*    DATE              NAME                      DESCRIPTION             */
+/*                                                                        */
+/*  10-31-2023     Chaoqiong Xiao           Initial Version 6.3.0         */
+/*                                                                        */
+/**************************************************************************/
+UINT  _uxe_host_stack_configuration_interface_get(UX_CONFIGURATION *configuration, 
+                                                UINT interface_index, UINT alternate_setting_index,
+                                                UX_INTERFACE **ux_interface)
+{
+
+    /* Sanity checks.  */
+    if ((configuration == UX_NULL) || (ux_interface == UX_NULL))
+        return(UX_INVALID_PARAMETER);
+
+    /* Invoke interface get function.  */
+    return(_ux_host_stack_configuration_interface_get(configuration,
+                    interface_index, alternate_setting_index, ux_interface));
+}

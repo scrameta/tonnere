@@ -245,10 +245,10 @@ static UINT usb_host_change_cb(ULONG event, UX_HOST_CLASS *host_class, VOID *ins
 
     if (event == UX_DEVICE_INSERTION) {
         log_printf("USB: device attached (pool free=%lu)\r\n",
-                   _ux_system->ux_system_regular_memory_pool_free);
+                   _ux_system->ux_system_memory_byte_pool[UX_MEMORY_BYTE_POOL_REGULAR]->ux_byte_pool_available);
     } else if (event == UX_DEVICE_REMOVAL) {
         log_printf("USB: device removed (pool free=%lu)\r\n",
-                   _ux_system->ux_system_regular_memory_pool_free);
+                   _ux_system->ux_system_memory_byte_pool[UX_MEMORY_BYTE_POOL_REGULAR]->ux_byte_pool_available);
     }
 
     if (event == UX_HID_CLIENT_INSERTION && instance != UX_NULL) {
@@ -318,8 +318,7 @@ static void usb_diag_thread_entry(ULONG arg)
         for (int c = 0; c < 2; c++) {
             UX_HCD_STM32_DIAG now = ux_hcd_stm32_diag[c];
             int event = now.connect != last[c].connect || now.disconnect != last[c].disconnect ||
-                        now.urb_error != last[c].urb_error || now.urb_stall != last[c].urb_stall ||
-                        now.rearm != last[c].rearm;
+                        now.urb_error != last[c].urb_error || now.urb_stall != last[c].urb_stall;
             int busy  = memcmp(&now, &last[c], sizeof now) != 0;
             if (event || (busy && tick < 60u)) {
                 ULONG hprt = 0;
@@ -330,10 +329,10 @@ static void usb_diag_thread_entry(ULONG arg)
                 if (c == 0)
                     hprt = *(volatile uint32_t *)(USB_OTG_FS_PERIPH_BASE + USB_OTG_HOST_PORT_BASE);
                 log_printf("USBdiag %s: hprt=%08lX conn=%lu disc=%lu per=%lu done=%lu "
-                           "nrdy=%lu err=%lu stall=%lu rearm=%lu\r\n",
+                           "nrdy=%lu err=%lu stall=%lu\r\n",
                            c ? "HS" : "FS", hprt, now.connect, now.disconnect,
                            now.periodic_submit, now.urb_done, now.urb_notready,
-                           now.urb_error, now.urb_stall, now.rearm);
+                           now.urb_error, now.urb_stall);
                 last[c] = now;
             }
         }

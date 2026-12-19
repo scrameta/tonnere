@@ -12,8 +12,8 @@
 
 /**************************************************************************/
 /**************************************************************************/
-/**                                                                       */ 
-/** USBX Component                                                        */ 
+/**                                                                       */
+/** USBX Component                                                        */
 /**                                                                       */
 /**   Utility                                                             */
 /**                                                                       */
@@ -26,20 +26,20 @@
 /*  COMPONENT DEFINITION                                   RELEASE        */ 
 /*                                                                        */ 
 /*    ux_utility.h                                        PORTABLE C      */ 
-/*                                                           6.1.10       */
+/*                                                           6.3.0        */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
 /*                                                                        */
 /*  DESCRIPTION                                                           */
-/*                                                                        */ 
+/*                                                                        */
 /*    This file contains all the header and extern functions used by the  */
-/*    USBX components that utilize utility functions.                     */ 
-/*                                                                        */ 
-/*  RELEASE HISTORY                                                       */ 
-/*                                                                        */ 
-/*    DATE              NAME                      DESCRIPTION             */ 
-/*                                                                        */ 
+/*    USBX components that utilize utility functions.                     */
+/*                                                                        */
+/*  RELEASE HISTORY                                                       */
+/*                                                                        */
+/*    DATE              NAME                      DESCRIPTION             */
+/*                                                                        */
 /*  05-19-2020     Chaoqiong Xiao           Initial Version 6.0           */
 /*  09-30-2020     Chaoqiong Xiao           Modified comment(s),          */
 /*                                            added timer delete, used UX */
@@ -50,6 +50,18 @@
 /*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
 /*                                            added standalone support,   */
 /*                                            resulting in version 6.1.10 */
+/*  04-25-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            fixed standalone compile,   */
+/*                                            resulting in version 6.1.11 */
+/*  07-29-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            added macros for RTOS calls,*/
+/*                                            fixed OHCI PRSC issue,      */
+/*                                            resulting in version 6.1.12 */
+/*  10-31-2023     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            refined memory management,  */
+/*                                            added new function to check */
+/*                                            parsed size of descriptor,  */
+/*                                            resulting in version 6.3.0  */
 /*                                                                        */
 /**************************************************************************/
 
@@ -63,6 +75,8 @@ VOID             _ux_utility_descriptor_parse(UCHAR * raw_descriptor, UCHAR * de
                              UINT descriptor_entries, UCHAR * descriptor);
 VOID             _ux_utility_descriptor_pack(UCHAR * descriptor, UCHAR * descriptor_structure,
                              UINT descriptor_entries, UCHAR * raw_descriptor);
+ULONG            _ux_utility_descriptor_parse_size(UCHAR * descriptor_structure, UINT descriptor_entries, UINT size_align_mask);
+
 ULONG            _ux_utility_long_get(UCHAR * address);
 VOID             _ux_utility_long_put(UCHAR * address, ULONG value);
 VOID             _ux_utility_long_put_big_endian(UCHAR * address, ULONG value);
@@ -73,9 +87,10 @@ VOID             _ux_utility_memory_copy(VOID *memory_destination, VOID *memory_
 VOID             _ux_utility_memory_free(VOID *memory);
 ULONG            _ux_utility_string_length_get(UCHAR *string);
 UINT             _ux_utility_string_length_check(UCHAR *input_string, UINT *string_length_ptr, UINT max_string_length);
-UX_MEMORY_BLOCK *_ux_utility_memory_free_block_best_get(ULONG memory_cache_flag, ULONG memory_size_requested);
+UCHAR           *_ux_utility_memory_byte_pool_search(UX_MEMORY_BYTE_POOL *pool_ptr, ULONG memory_size);
+UINT             _ux_utility_memory_byte_pool_create(UX_MEMORY_BYTE_POOL *pool_ptr, VOID *pool_start, ULONG pool_size);
 VOID             _ux_utility_memory_set(VOID *destination, UCHAR value, ULONG length);
-ULONG            _ux_utility_pci_class_scan(ULONG pci_class, ULONG bus_number, ULONG device_number, 
+ULONG            _ux_utility_pci_class_scan(ULONG pci_class, ULONG bus_number, ULONG device_number,
                             ULONG function_number, ULONG *current_bus_number,
                             ULONG *current_device_number, ULONG *current_function_number);
 ULONG            _ux_utility_pci_read(ULONG bus_number, ULONG device_number, ULONG function_number,
@@ -103,9 +118,9 @@ UINT             _ux_utility_semaphore_create(UX_SEMAPHORE *semaphore, CHAR *sem
 UINT             _ux_utility_semaphore_delete(UX_SEMAPHORE *semaphore);
 UINT             _ux_utility_semaphore_get(UX_SEMAPHORE *semaphore, ULONG semaphore_signal);
 UINT             _ux_utility_semaphore_put(UX_SEMAPHORE *semaphore);
-UINT             _ux_utility_thread_create(UX_THREAD *thread_ptr, CHAR *name, 
+UINT             _ux_utility_thread_create(UX_THREAD *thread_ptr, CHAR *name,
                              VOID (*entry_function)(ULONG), ULONG entry_input,
-                             VOID *stack_start, ULONG stack_size, 
+                             VOID *stack_start, ULONG stack_size,
                              UINT priority, UINT preempt_threshold,
                              ULONG time_slice, UINT auto_start);
 UINT             _ux_utility_thread_delete(UX_THREAD *thread_ptr);
@@ -116,12 +131,12 @@ UINT             _ux_utility_thread_sleep(ULONG ticks);
 UINT             _ux_utility_thread_suspend(UX_THREAD *thread_ptr);
 UX_THREAD       *_ux_utility_thread_identify(VOID);
 UINT             _ux_utility_timer_create(UX_TIMER *timer, CHAR *timer_name, VOID (*expiration_function) (ULONG),
-                             ULONG expiration_input, ULONG initial_ticks, ULONG reschedule_ticks, 
+                             ULONG expiration_input, ULONG initial_ticks, ULONG reschedule_ticks,
                              UINT activation_flag);
 UINT             _ux_utility_timer_delete(UX_TIMER *timer);
 UINT             _ux_utility_event_flags_create(UX_EVENT_FLAGS_GROUP*group_ptr, CHAR *name);
 UINT             _ux_utility_event_flags_delete(UX_EVENT_FLAGS_GROUP*group_ptr);
-UINT             _ux_utility_event_flags_get(UX_EVENT_FLAGS_GROUP*group_ptr, ULONG requested_flags, 
+UINT             _ux_utility_event_flags_get(UX_EVENT_FLAGS_GROUP*group_ptr, ULONG requested_flags,
                                                  UINT get_option, ULONG *actual_flags_ptr, ULONG wait_option);
 UINT             _ux_utility_event_flags_set(UX_EVENT_FLAGS_GROUP*group_ptr, ULONG flags_to_set,
                                                  UINT set_option);
@@ -165,27 +180,56 @@ extern  ALIGN_TYPE  _ux_utility_time_elapsed(ALIGN_TYPE, ALIGN_TYPE);
 
 #if !defined(UX_STANDALONE)
 #define _ux_system_semaphore_create                             _ux_utility_semaphore_create
-#define _ux_system_semaphore_create_rc                          _ux_utility_semaphore_create
+#define _ux_system_semaphore_create_norc                        _ux_utility_semaphore_create
+#define _ux_system_semaphore_created(sem)                       ((sem)->tx_semaphore_id != UX_EMPTY)
+#define _ux_system_semaphore_get                                _ux_utility_semaphore_get
+#define _ux_system_semaphore_get_norc                           _ux_utility_semaphore_get
+#define _ux_system_semaphore_waiting(sem)                       ((sem)->tx_semaphore_count != 0)
 #define _ux_system_semaphore_delete                             _ux_utility_semaphore_delete
-#define _ux_system_thread_create_rc                             _ux_utility_thread_create
+#define _ux_system_semaphore_put                                _ux_utility_semaphore_put
+#define _ux_system_thread_create                                _ux_utility_thread_create
+#define _ux_system_thread_create_norc                           _ux_utility_thread_create
+#define _ux_system_thread_created(t)                            ((t)->tx_thread_id != UX_EMPTY)
+#define _ux_system_thread_delete                                _ux_utility_thread_delete
 #define _ux_system_mutex_create                                 _ux_utility_mutex_create
 #define _ux_system_mutex_delete                                 _ux_utility_mutex_delete
 #define _ux_system_mutex_off                                    _ux_utility_mutex_off
 #define _ux_system_mutex_on                                     _ux_utility_mutex_on
+#define _ux_system_event_flags_create                           _ux_utility_event_flags_create
+#define _ux_system_event_flags_created(e)                       ((e)->tx_event_flags_group_id != UX_EMPTY)
+#define _ux_system_event_flags_delete                           _ux_utility_event_flags_delete
+#define _ux_system_event_flags_get                              _ux_utility_event_flags_get
+#define _ux_system_event_flags_set                              _ux_utility_event_flags_set
+#define _ux_system_event_flags_set_rc                           _ux_utility_event_flags_set
 #else
-#define _ux_system_semaphore_create(sem,name,cnt)               do{}while(0)
-#define _ux_system_semaphore_create_rc(sem,name,cnt)            (UX_SUCCESS)
-#define _ux_system_semaphore_delete                             _ux_utility_semaphore_delete
-#define _ux_system_thread_create_rc(t,name,entry,entry_param,stack,stack_size,priority,preempt_threshold,time_slice,auto_start) (UX_SUCCESS)
+#define _ux_system_semaphore_create(sem,name,cnt)               (UX_SUCCESS)
+#define _ux_system_semaphore_create_norc(sem,name,cnt)          do{}while(0)
+#define _ux_system_semaphore_created(sem)                       (UX_FALSE)
+#define _ux_system_semaphore_get(sem,opt)                       (UX_SUCCESS)
+#define _ux_system_semaphore_get_norc(sem,opt)                  do{}while(0)
+#define _ux_system_semaphore_waiting(sem)                       (UX_FALSE)
+#define _ux_system_semaphore_delete(sem)                        do{}while(0)
+#define _ux_system_semaphore_put(sem)                           do{}while(0)
+#define _ux_system_thread_create(t,name,entry,entry_param,stack,stack_size,priority,preempt_threshold,time_slice,auto_start) (UX_SUCCESS)
+#define _ux_system_thread_create_norc(t,name,entry,entry_param,stack,stack_size,priority,preempt_threshold,time_slice,auto_start) do{}while(0)
+#define _ux_system_thread_created(t)                            (UX_FALSE)
+#define _ux_system_thread_delete(t)                             do{}while(0)
 #define _ux_system_mutex_create(mutex,name)                     do{}while(0)
 #define _ux_system_mutex_delete(mutex)                          do{}while(0)
 #define _ux_system_mutex_off(mutex)                             do{}while(0)
 #define _ux_system_mutex_on(mutex)                              do{}while(0)
+#define _ux_system_event_flags_create(g,name)                   (UX_SUCCESS)
+#define _ux_system_event_flags_created(e)                       (UX_FALSE)
+#define _ux_system_event_flags_delete(g)                        do{}while(0)
+#define _ux_system_event_flags_get(g,req,gopt,actual,wopt)      (*actual = 0)
+#define _ux_system_event_flags_set(g,flags,option)              do{(void)flags;}while(0)
+#define _ux_system_event_flags_set_rc(g,flags,option)           (UX_SUCCESS)
 #endif
 
 #if !defined(UX_DEVICE_STANDALONE)
 #define _ux_device_thread_create                                _ux_utility_thread_create
 #define _ux_device_thread_delete                                _ux_utility_thread_delete
+#define _ux_device_thread_entry(t)                              ((t)->tx_thread_entry)
 #define _ux_device_thread_suspend                               _ux_utility_thread_suspend
 #define _ux_device_thread_resume                                _ux_utility_thread_resume
 #define _ux_device_thread_relinquish                            _ux_utility_thread_relinquish
@@ -206,6 +250,7 @@ extern  ALIGN_TYPE  _ux_utility_time_elapsed(ALIGN_TYPE, ALIGN_TYPE);
 #else
 #define _ux_device_thread_create(t,name,entry,entry_param,stack,stack_size,priority,preempt_threshold,time_slice,auto_start) (UX_SUCCESS)
 #define _ux_device_thread_delete(t)                             do{}while(0)
+#define _ux_device_thread_entry(t)                              ((UX_THREAD_ENTRY)t)
 #define _ux_device_thread_suspend(t)                            do{}while(0)
 #define _ux_device_thread_resume(t)                             do{}while(0)
 #define _ux_device_thread_relinquish(t)                         do{}while(0)
@@ -230,6 +275,7 @@ extern  ALIGN_TYPE  _ux_utility_time_elapsed(ALIGN_TYPE, ALIGN_TYPE);
 #define _ux_host_thread_create                                  _ux_utility_thread_create
 #define _ux_host_thread_created(thr)                            ((thr)->tx_thread_id != 0)
 #define _ux_host_thread_delete                                  _ux_utility_thread_delete
+#define _ux_host_thread_entry(thr)                              ((thr)->tx_thread_entry)
 #define _ux_host_thread_resume                                  _ux_utility_thread_resume
 #define _ux_host_thread_sleep                                   _ux_utility_thread_sleep
 #define _ux_host_thread_schedule_other                          _ux_utility_thread_schedule_other
@@ -255,6 +301,7 @@ extern  ALIGN_TYPE  _ux_utility_time_elapsed(ALIGN_TYPE, ALIGN_TYPE);
 #define _ux_host_thread_create(t,name,entry,entry_param,stack,stack_size,priority,preempt_threshold,time_slice,auto_start) (UX_SUCCESS)
 #define _ux_host_thread_created(t)                              (UX_FALSE)
 #define _ux_host_thread_delete(t)                               do{}while(0)
+#define _ux_host_thread_entry(thr)                              (UX_NULL)
 #define _ux_host_thread_resume(t)                               do{}while(0)
 #define _ux_host_thread_sleep(t)                                do{}while(0)
 #define _ux_host_thread_schedule_other(t)                       do{}while(0)
@@ -266,13 +313,13 @@ extern  ALIGN_TYPE  _ux_utility_time_elapsed(ALIGN_TYPE, ALIGN_TYPE);
 #define _ux_host_semaphore_get_norc(sem,t)                      do{}while(0)
 #define _ux_host_semaphore_put(sem)                             do{}while(0)
 #define _ux_host_semaphore_put_rc(sem)                          (UX_SUCCESS)
-#define _ux_host_mutex_create(mutex,name)                       do{}while(0)
+#define _ux_host_mutex_create(mutex,name)                       (UX_SUCCESS)
 #define _ux_host_mutex_delete(mutex)                            do{}while(0)
 #define _ux_host_mutex_off(mutex)                               do{}while(0)
 #define _ux_host_mutex_on(mutex)                                do{}while(0)
-#define _ux_host_event_flags_create(g,name)                     do{}while(0)
-#define _ux_host_event_flags_delete(g)                          do{}while(0)
-#define _ux_host_event_flags_get(g,req,gopt,actual,wopt)        do{}while(0)
+#define _ux_host_event_flags_create(g,name)                     (UX_SUCCESS)
+#define _ux_host_event_flags_delete(g)                          (UX_SUCCESS)
+#define _ux_host_event_flags_get(g,req,gopt,actual,wopt)        (UX_SUCCESS)
 #define _ux_host_event_flags_set(g,flags,option)                do{}while(0)
 #define _ux_host_timer_create(t,name,func,arg,tick0,tick1,flag) (UX_SUCCESS)
 #define _ux_host_timer_delete(t)                                do{}while(0)
@@ -354,7 +401,7 @@ VOID*            _ux_utility_memory_allocate_add_safe(ULONG align,ULONG cache,UL
 
 
 /* Define the system API mappings.
-   Note: this section is only applicable to 
+   Note: this section is only applicable to
    application source code, hence the conditional that turns off this
    stuff when the include file is processed by the ThreadX source. */
 
@@ -405,8 +452,8 @@ VOID*            _ux_utility_memory_allocate_add_safe(ULONG align,ULONG cache,UL
 #define ux_utility_event_flags_set                     _ux_utility_event_flags_set
 #define ux_utility_unicode_to_string                   _ux_utility_unicode_to_string
 #define ux_utility_string_to_unicode                   _ux_utility_string_to_unicode
-#define ux_utility_delay_ms                            _ux_utility_delay_ms 
-#define ux_utility_error_callback_register             _ux_utility_error_callback_register 
+#define ux_utility_delay_ms                            _ux_utility_delay_ms
+#define ux_utility_error_callback_register             _ux_utility_error_callback_register
 #define ux_system_error_handler                        _ux_system_error_handler
 
 #define ux_utility_time_get                            _ux_utility_time_get

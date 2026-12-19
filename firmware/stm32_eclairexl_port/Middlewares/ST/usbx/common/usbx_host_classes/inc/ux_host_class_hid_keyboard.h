@@ -26,7 +26,7 @@
 /*  COMPONENT DEFINITION                                   RELEASE        */ 
 /*                                                                        */ 
 /*    ux_host_class_hid_keyboard.h                        PORTABLE C      */ 
-/*                                                           6.1.10       */
+/*                                                           6.2.0        */
 /*  AUTHOR                                                                */
 /*                                                                        */
 /*    Chaoqiong Xiao, Microsoft Corporation                               */
@@ -53,6 +53,13 @@
 /*  01-31-2022     Chaoqiong Xiao           Modified comment(s),          */
 /*                                            added standalone support,   */
 /*                                            resulting in version 6.1.10 */
+/*  04-25-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            fixed clients management,   */
+/*                                            resulting in version 6.1.11 */
+/*  10-31-2022     Chaoqiong Xiao           Modified comment(s),          */
+/*                                            improved HID OUTPUT report  */
+/*                                            handling in standalone mode,*/
+/*                                            resulting in version 6.2.0  */
 /*                                                                        */
 /**************************************************************************/
 
@@ -68,6 +75,13 @@
 extern   "C" { 
 
 #endif  
+
+
+/* Internal option: enable the basic USBX error checking. This define is typically used
+   while debugging application.  */
+#if defined(UX_ENABLE_ERROR_CHECKING) && !defined(UX_DEVICE_CLASS_HID_KEYBOARD_ENABLE_ERROR_CHECKING)
+#define UX_DEVICE_CLASS_HID_KEYBOARD_ENABLE_ERROR_CHECKING
+#endif
 
 
 /* Define HID Keyboard Class constants.  */
@@ -212,6 +226,8 @@ typedef struct UX_HOST_CLASS_HID_KEYBOARD_STRUCT
     UX_THREAD       ux_host_class_hid_keyboard_thread;
     UX_SEMAPHORE    ux_host_class_hid_keyboard_semaphore;
 #else
+    UX_HOST_CLASS_HID_REPORT
+                    *ux_host_class_hid_keyboard_out_report;
     UINT            ux_host_class_hid_keyboard_status;
     UCHAR           ux_host_class_hid_keyboard_enum_state;
     UCHAR           ux_host_class_hid_keyboard_next_state;
@@ -227,6 +243,12 @@ typedef struct UX_HOST_CLASS_HID_KEYBOARD_STRUCT
     ULONG           ux_host_class_hid_keyboard_keys_decode_disable;
 } UX_HOST_CLASS_HID_KEYBOARD;
 
+typedef struct UX_HOST_CLASS_HID_CLIENT_KEYBOARD_STRUCT
+{
+    UX_HOST_CLASS_HID_KEYBOARD   ux_host_class_hid_client_keyboard_keyboard;
+    UX_HOST_CLASS_HID_CLIENT     ux_host_class_hid_client_keyboard_client;
+} UX_HOST_CLASS_HID_CLIENT_KEYBOARD;
+
 /* Define HID Keyboard Class function prototypes.  */
 
 VOID    _ux_host_class_hid_keyboard_callback(UX_HOST_CLASS_HID_REPORT_CALLBACK *callback);
@@ -241,17 +263,34 @@ UINT    _ux_host_class_hid_keyboard_ioctl(UX_HOST_CLASS_HID_KEYBOARD *keyboard_i
 
 VOID    _ux_host_class_hid_keyboard_tasks_run(UX_HOST_CLASS_HID_CLIENT *client);
 
+
+UINT    _uxe_host_class_hid_keyboard_key_get(UX_HOST_CLASS_HID_KEYBOARD *keyboard_instance, 
+                                            ULONG *keyboard_key, ULONG *keyboard_state);
+UINT    _uxe_host_class_hid_keyboard_ioctl(UX_HOST_CLASS_HID_KEYBOARD *keyboard_instance,
+                                        ULONG ioctl_function, VOID *parameter);
+
+
 /* Define HID Keyboard Class API prototypes.  */
 
 #define ux_host_class_hid_keyboard_entry                   _ux_host_class_hid_keyboard_entry
+
+#if defined(UX_DEVICE_CLASS_HID_KEYBOARD_ENABLE_ERROR_CHECKING)
+
+#define ux_host_class_hid_keyboard_key_get                 _uxe_host_class_hid_keyboard_key_get
+#define ux_host_class_hid_keyboard_ioctl                   _uxe_host_class_hid_keyboard_ioctl
+
+#else
+
 #define ux_host_class_hid_keyboard_key_get                 _ux_host_class_hid_keyboard_key_get
 #define ux_host_class_hid_keyboard_ioctl                   _ux_host_class_hid_keyboard_ioctl
+
+#endif
 
 /* Determine if a C++ compiler is being used.  If so, complete the standard 
    C conditional started above.  */   
 #ifdef __cplusplus
 } 
-#endif 
+#endif
 
 #endif
 

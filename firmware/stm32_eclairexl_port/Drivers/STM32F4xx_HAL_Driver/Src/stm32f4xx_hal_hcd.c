@@ -1446,12 +1446,7 @@ static void HCD_HC_IN_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
         if (hhcd->hc[chnum].ep_type == EP_TYPE_INTR)
         {
           hhcd->hc[chnum].NyetErrCnt++;
-          /* Tonnere: was > 2U. The USBX port issues the first complete-split
-             one microframe after the start-split ACK, which is always too
-             early (NYET), and a low-speed transaction can take the TT longer
-             still. Giving up early discards a report the device has already
-             sent (seen as stuck/repeating keys), so allow a few more.  */
-          if (hhcd->hc[chnum].NyetErrCnt > 5U)
+          if (hhcd->hc[chnum].NyetErrCnt > 2U)
           {
             hhcd->hc[chnum].NyetErrCnt = 0U;
             hhcd->hc[chnum].do_csplit = 0U;
@@ -1811,14 +1806,13 @@ static void HCD_HC_OUT_IRQHandler(HCD_HandleTypeDef *hhcd, uint8_t chnum)
       }
       else
       {
-        /* Tonnere: OUT retry after a transaction error is left to the
-           caller. HAL used to re-enable the channel here as well, without
-           reloading the TX FIFO, while the USBX glue also resubmits on
-           URB_NOTREADY for OUT; the double arm left the channel halted with
-           no status and control transfers through the HS hub hung (TT
-           errors are common there). The USBX resubmit reloads the FIFO and
-           keeps the split state right.  */
         hhcd->hc[chnum].urb_state = URB_NOTREADY;
+
+        /* re-activate the channel  */
+        tmpreg = USBx_HC(chnum)->HCCHAR;
+        tmpreg &= ~USB_OTG_HCCHAR_CHDIS;
+        tmpreg |= USB_OTG_HCCHAR_CHENA;
+        USBx_HC(chnum)->HCCHAR = tmpreg;
       }
     }
     else
