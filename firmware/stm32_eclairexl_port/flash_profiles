@@ -1,4 +1,7 @@
 #!/bin/sh
 set -e
 PACK="${1:-./PROFILES.BIN}"
-dfu-util -a 0 -s 0x08060000:leave -D "$PACK"
+# Do NOT pass :leave with 0x08060000 — STM32 DFU jumps to the -s address on
+# :leave, which would try to boot the Freezer ROM header instead of 0x08000000.
+dfu-util -a 0 -s 0x08060000 -D "$PACK"
+echo "Flashed $PACK to 0x08060000. Reset or power-cycle the board to boot."
