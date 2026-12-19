@@ -212,6 +212,7 @@ enum fpga_sio_index {
 #define CTRL_PAUSE_BIT        1
 #define CTRL_FREEZER_EN_BIT   2
 #define CTRL_ATARI800_BIT     3
+#define CTRL_FREEZER_ACT_BIT  4   /* Turbo Freezer activate (Delete / Scroll Lock) */
 /* No cold/warm distinction: RAM clear is done via FSMC->RAM DMA writes. */
 
 /* RAMCONFIG */

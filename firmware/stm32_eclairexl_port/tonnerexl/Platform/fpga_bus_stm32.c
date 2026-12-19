@@ -48,10 +48,11 @@ static void control_set_bit(int bit, int on) {
     else    s_control_shadow &= ~(uint16_t)(1u<<bit);
     lock(); wr(REG_CONTROL, s_control_shadow); unlock();
 }
-void fpga_core_set_reset(int on)       { control_set_bit(CTRL_RESET_BIT, on); }
-void fpga_core_set_pause(int on)       { control_set_bit(CTRL_PAUSE_BIT, on); }
-void fpga_core_set_freezer(int on)     { control_set_bit(CTRL_FREEZER_EN_BIT, on); }
-void fpga_core_set_atari800(int on)    { control_set_bit(CTRL_ATARI800_BIT, on); }
+void fpga_core_set_reset(int on)            { control_set_bit(CTRL_RESET_BIT, on); }
+void fpga_core_set_pause(int on)            { control_set_bit(CTRL_PAUSE_BIT, on); }
+void fpga_core_set_freezer(int on)          { control_set_bit(CTRL_FREEZER_EN_BIT, on); }
+void fpga_core_set_freezer_activate(int on) { control_set_bit(CTRL_FREEZER_ACT_BIT, on); }
+void fpga_core_set_atari800(int on)         { control_set_bit(CTRL_ATARI800_BIT, on); }
 void fpga_set_ramconfig(uint16_t sel)  { fpga_reg_write(REG_RAMCONFIG, (uint16_t)(sel & RAMCFG_SEL_MASK)); }
 void fpga_set_performance(uint16_t speed, int vbl) {
     uint16_t v = (uint16_t)(speed & PERF_SPEED_MASK);

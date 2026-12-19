@@ -113,6 +113,17 @@ static void test_kbd_iso_ansi_and_specials(void) {
     usb_keyboard_key_event(0x35, 0);
     CHECK(!(fake_fpga_get_reg(REG_KBD_SPECIAL) & (1u << KBD_SPECIAL_BREAK_BIT)));
 
+    /* Delete (0x4C) and Scroll Lock (0x47) -> Turbo Freezer activate (CONTROL(4)) */
+    CHECK(!(fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_ACT_BIT)));
+    usb_keyboard_key_event(0x4C, 1);
+    CHECK(fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_ACT_BIT));
+    usb_keyboard_key_event(0x4C, 0);
+    CHECK(!(fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_ACT_BIT)));
+    usb_keyboard_key_event(0x47, 1);
+    CHECK(fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_ACT_BIT));
+    usb_keyboard_reset();
+    CHECK(!(fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_ACT_BIT)));
+
     machine_set_key_type(KEY_TYPE_ISO);
 }
 

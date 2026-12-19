@@ -42,6 +42,7 @@ void     fpga_reg_rmw(enum fpga_reg_index idx, uint16_t mask, uint16_t value);
 void fpga_core_set_reset(int on);           /* 6502 reset, level — toggle low/high */
 void fpga_core_set_pause(int on);
 void fpga_core_set_freezer(int on);
+void fpga_core_set_freezer_activate(int on);
 void fpga_core_set_atari800(int on);
 void fpga_set_ramconfig(uint16_t sel);
 void fpga_set_performance(uint16_t speed, int vbl_restrict);

@@ -14,9 +14,11 @@
 
 #include "logger.h"
 
-#define NOKEY 0xFF
-#define HID_BREAK 0x48   /* Pause/Break -> Atari Break (spatial binding) */
-#define HID_GRAVE 0x35   /* ` / ~ -> Atari Break (matches ps2_to_atari800.vhdl) */
+#define NOKEY           0xFF
+#define HID_SCROLL_LOCK 0x47   /* Scroll Lock -> Turbo Freezer activate (CONTROL(4)) */
+#define HID_BREAK       0x48   /* Pause/Break -> Atari Break (spatial binding) */
+#define HID_DELETE      0x4C   /* Delete      -> Turbo Freezer activate (CONTROL(4)) */
+#define HID_GRAVE       0x35   /* ` / ~       -> Atari Break (matches ps2_to_atari800.vhdl) */
 
 /* HID usage (Usage Page 0x07) -> Atari KBCODE (== matrix bit). NOKEY = unmapped.
  * Alphanumerics are the standard KBCODE values (B/M verified against the walk).
@@ -131,15 +133,16 @@ uint8_t usb_keyboard_hid_to_kbcode(uint8_t hid_usage)
     return code;
 }
 
-/* modifier/break state, tracked for fpga_kbd_special */
-static int s_shift, s_ctrl, s_break, s_consol;
+/* modifier/break/freezer state, tracked for fpga_kbd_special / CONTROL(4) */
+static int s_shift, s_ctrl, s_break, s_consol, s_freezer_act;
 
 void usb_keyboard_reset(void)
 {
-    s_shift = s_ctrl = s_break = 0;
+    s_shift = s_ctrl = s_break = s_freezer_act = 0;
     s_consol = 0x7;
     fpga_kbd_matrix_write(0, 0, 0, 0);
     fpga_kbd_special(0, 0, 0);
+    fpga_core_set_freezer_activate(0);
 }
 
 void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
@@ -152,6 +155,23 @@ void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
     if (hid_usage == HID_F10 || hid_usage == HID_F11 || hid_usage == HID_F12) {
         int which = (hid_usage == HID_F11) ? 1 : (hid_usage == HID_F12 ? 2 : 3);
         menu_hotkey(which, pressed);
+        return;
+    }
+
+    /* Turbo Freezer activate (Delete / Scroll Lock -> CONTROL(4)). Always
+     * honour release even if a menu opened while the key was held. */
+    if (hid_usage == HID_DELETE || hid_usage == HID_SCROLL_LOCK) {
+        if (!pressed) {
+            if (s_freezer_act) {
+                s_freezer_act = 0;
+                fpga_core_set_freezer_activate(0);
+            }
+            return;
+        }
+        if (!menu_is_active()) {
+            s_freezer_act = 1;
+            fpga_core_set_freezer_activate(1);
+        }
         return;
     }
 
@@ -249,11 +269,13 @@ void usb_keyboard_report(uint8_t mod, const uint8_t keys[6])
      * matrix_write path directly since it's a full-state replace. */
     uint64_t matrix = 0;
     int brk = 0;
+    int frz = 0;
     for (int i = 0; i < 6; i++) {
         uint8_t usage = keys[i];
         log_printf("USB: key[%d]=%d\r\n",i,keys[i]);
         if (usage == 0) continue;
         if (usage == HID_BREAK || usage == HID_GRAVE) { brk = 1; continue; }
+        if (usage == HID_DELETE || usage == HID_SCROLL_LOCK) { frz = 1; continue; }
         uint8_t code = usb_keyboard_hid_to_kbcode(usage);
         if (code == NOKEY || code >= 64) continue;
         matrix |= ((uint64_t)1u << code);
@@ -267,6 +289,10 @@ void usb_keyboard_report(uint8_t mod, const uint8_t keys[6])
     s_shift = (mod & 0x22) != 0;
     s_ctrl  = (mod & 0x11) != 0;
     s_break = brk;
+    if (frz != s_freezer_act) {
+        s_freezer_act = frz;
+        fpga_core_set_freezer_activate(s_freezer_act);
+    }
     log_printf("USB: shift=%x ctrl=%x break=%x\r\n",s_shift, s_ctrl, s_break);
     fpga_kbd_special(s_shift, s_ctrl, s_break);
 }
