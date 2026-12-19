@@ -303,19 +303,23 @@ static void test_xbox360_controller(void)
     CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) != 0u);
     CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
 
-    /* Release LB but keep RT held: reset released, Option must NOT re-press. */
+    /* X still gives Option while the reset combo is held. */
+    pkt[3] = 0x01 | 0x40; /* LB + X */
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x3u);
+    pkt[3] = 0x01;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
+
+    /* Release LB but keep RT held: reset released, the remaining trigger is
+     * Option again (reboot, then hold one trigger to boot with Option). */
     pkt[3] = 0x00;
     usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
     usb_joystick_service();
     CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) == 0u);
-    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
-
-    /* X still gives Option while the trigger latch is set. */
-    pkt[3] = 0x40; /* X */
-    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
-    usb_joystick_service();
     CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x3u);
-    pkt[3] = 0x00;
 
     /* Release everything -> console back to 0x7; RT alone is Option again. */
     memset(pkt, 0, sizeof(pkt));
