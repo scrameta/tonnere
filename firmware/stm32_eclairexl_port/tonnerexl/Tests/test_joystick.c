@@ -311,7 +311,37 @@ static void test_xbox360_controller(void)
     usb_joystick_service();
     CHECK((fake_fpga_get_reg(REG_KBD1) & (1u << (0x1Cu - 16u))) != 0u);
 
+    /* Release L3+R3, open menu, press B -> posts Escape once; keeping B held
+     * after menu closes must NOT re-trigger F11. */
+    memset(pkt, 0, sizeof(pkt));
+    pkt[0] = 0x00; pkt[1] = 0x14;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+
+    menu_input_init();
+    menu_input_quiet();
+    menu_set_active_for_test(1);
+    usb_joystick_service(); /* latch menu active */
+
+    pkt[3] = 0x20; /* B pressed while menu is open */
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK_EQ_U32((uint32_t)menu_input_pending(), 1u);
+    {
+        struct menu_input ev;
+        menu_input_wait(&ev);
+        CHECK(ev.escape == 1);
+    }
+
+    /* Menu closes while B is STILL held on the next USB packet: no F11 re-open. */
+    menu_set_active_for_test(0);
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK_EQ_U32((uint32_t)menu_input_pending(), 0u);
+
     /* Detach while L3+R3 + Start held must release all injected keys cleanly. */
+    memset(pkt, 0, sizeof(pkt));
+    pkt[0] = 0x00; pkt[1] = 0x14;
     pkt[2] = 0x10 | 0x40 | 0x80;
     usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
     usb_joystick_service();

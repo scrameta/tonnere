@@ -635,21 +635,19 @@ void usb_joystick_xbox360_report(int slot, const uint8_t *buf, size_t len)
     /* Fire: A (0x10), LB (0x01), RB (0x02) — matching EclaireXL handle_MCC. */
     if ((d1 & 0x10u) || lb || rb) st |= SLOT_FIRE;
 
-    /* B (0x20): Escape/Back while a menu is open; F11 Devices outside menu. */
-    int in_menu = menu_is_active();
-    if (in_menu && (d1 & 0x20u)) st |= SLOT_ESCAPE;
-
     /* Edge-triggered console & menu hotkeys matching EclaireXL handle_MCC():
      *   Start -> F6, Back -> F7, X / LT / RT -> F8 (Option),
      *   LB+RT / RB+R3 -> F9 (Warm reset), LT+RT / LT+R3 -> F10 (Cold boot),
-     *   B (outside menu) -> F11, Y / Guide -> F12, L3+R3 -> Esc. */
+     *   B -> F11 (opens Devices menu; inside any menu menu_hotkey() turns a
+     *   rising edge into Escape without re-entering when held past close),
+     *   Y / Guide -> F12, L3+R3 -> Esc. */
     uint8_t hk = 0;
     if (d0 & 0x10u)                hk |= XBOX_HK_START;
     if (d0 & 0x20u)                hk |= XBOX_HK_BACK;
     if ((d1 & 0x40u) || lt || rt)  hk |= XBOX_HK_OPTION;
     if ((lb && rt) || (rb && r3))  hk |= XBOX_HK_F9;
     if ((lt && rt) || (lt && r3))  hk |= XBOX_HK_F10;
-    if (!in_menu && (d1 & 0x20u))  hk |= XBOX_HK_F11;
+    if (d1 & 0x20u)                hk |= XBOX_HK_F11;
     if (d1 & (0x80u | 0x04u))      hk |= XBOX_HK_F12;
     if (l3 && r3)                  hk |= XBOX_HK_ESC;
 
