@@ -41,6 +41,31 @@ static inline VOID _ux_hcd_stm32_request_control_status(UX_HCD_STM32 *hcd_stm32,
     UX_HCD_STM32_ED *ed, UX_ENDPOINT *endpoint, UX_TRANSFER *transfer_request);
 
 
+/* Tonnere: on a control timeout, print what the channel was doing so a hung
+   split transaction behind the HS hub can be diagnosed from the UART log.  */
+extern void log_printf(const char *fmt, ...);
+static VOID _ux_hcd_stm32_ctrl_timeout_dump(UX_HCD_STM32 *hcd_stm32, UX_HCD_STM32_ED *ed,
+                                            UX_TRANSFER *transfer_request, UINT phase)
+{
+HCD_HandleTypeDef           *h = hcd_stm32 -> hcd_handle;
+UINT                        ch = ed -> ux_stm32_ed_channel;
+USB_OTG_HostChannelTypeDef  *hc = (USB_OTG_HostChannelTypeDef *)
+        ((uint32_t) h -> Instance + USB_OTG_HOST_CHANNEL_BASE + ch * USB_OTG_HOST_CHANNEL_SIZE);
+
+    log_printf("USB: ctrl timeout %s dev=%lu req=%02X/%02X phase=%u ed_st=%02X ch=%u st=%u urb=%u ss=%u cs=%u err=%lu nyet=%lu tgl=%u/%u\r\n",
+               (h -> Instance == USB_OTG_FS) ? "FS" : "HS",
+               ed -> ux_stm32_ed_endpoint -> ux_endpoint_device -> ux_device_address,
+               (unsigned) transfer_request -> ux_transfer_request_type,
+               (unsigned) transfer_request -> ux_transfer_request_function,
+               phase, (unsigned) ed -> ux_stm32_ed_status, ch,
+               (unsigned) h -> hc[ch].state, (unsigned) h -> hc[ch].urb_state,
+               (unsigned) h -> hc[ch].do_ssplit, (unsigned) h -> hc[ch].do_csplit,
+               (unsigned long) h -> hc[ch].ErrCnt, (unsigned long) h -> hc[ch].NyetErrCnt,
+               (unsigned) h -> hc[ch].toggle_in, (unsigned) h -> hc[ch].toggle_out);
+    log_printf("USB:   HCCHAR=%08lX HCSPLT=%08lX HCINT=%08lX HCINTMSK=%08lX HCTSIZ=%08lX\r\n",
+               hc -> HCCHAR, hc -> HCSPLT, hc -> HCINT, hc -> HCINTMSK, hc -> HCTSIZ);
+}
+
 /**************************************************************************/
 /*                                                                        */
 /*  FUNCTION                                               RELEASE        */
@@ -264,6 +289,7 @@ UX_HCD_STM32_ED         *ed;
     {
 
         /* All transfers pending need to abort. There may have been a partial transfer.  */
+        _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request, 1);  /* Tonnere */
         _ux_host_stack_transfer_request_abort(transfer_request);
 
         /* There was an error, return to the caller.  */
@@ -298,6 +324,7 @@ UX_HCD_STM32_ED         *ed;
         {
 
             /* All transfers pending need to abort. There may have been a partial transfer.  */
+            _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request, 2);  /* Tonnere */
             _ux_host_stack_transfer_request_abort(transfer_request);
 
             /* There was an error, return to the caller.  */
@@ -342,6 +369,7 @@ UX_HCD_STM32_ED         *ed;
     {
 
         /* All transfers pending need to abort. There may have been a partial transfer.  */
+        _ux_hcd_stm32_ctrl_timeout_dump(hcd_stm32, ed, transfer_request, 3);  /* Tonnere */
         _ux_host_stack_transfer_request_abort(transfer_request);
 
         /* There was an error, return to the caller.  */

@@ -301,6 +301,7 @@ static void usb_diag_thread_entry(ULONG arg)
 
     for (ULONG tick = 0;; tick++) {
         tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 2u);
+        board_hang_beat++;
 
         while (err_tail != usb_err_head) {
             if (usb_err_head - err_tail > USB_ERR_RING)
