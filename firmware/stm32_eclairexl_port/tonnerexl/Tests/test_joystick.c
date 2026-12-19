@@ -287,19 +287,47 @@ static void test_xbox360_controller(void)
     /* Start pressed -> bit 0 cleared in REG_CONSOLE_INJECT (active low: 0x6). */
     CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x6u);
 
-    /* LB + RT -> Warm Reset (F9 -> CTRL_RESET_BIT in REG_CONTROL) + Option (RT -> F8). */
+    /* RT alone -> Option (F8, bit 2 active low). */
     memset(pkt, 0, sizeof(pkt));
     pkt[0] = 0x00; pkt[1] = 0x14;
-    pkt[3] = 0x01; /* LB */
     pkt[5] = 0xFF; /* RT */
     usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
     usb_joystick_service();
-    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) != 0u);
-    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x3u); /* Option bit 2 active low */
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x3u);
 
-    /* Release LB+RT -> reset released and console back to 0x7. */
+    /* Add LB -> Warm Reset (F9 -> CTRL_RESET_BIT). A trigger in a reset combo
+     * must not hold Option across the reset, so Option is released. */
+    pkt[3] = 0x01; /* LB */
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) != 0u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
+
+    /* Release LB but keep RT held: reset released, Option must NOT re-press. */
+    pkt[3] = 0x00;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) == 0u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
+
+    /* X still gives Option while the trigger latch is set. */
+    pkt[3] = 0x40; /* X */
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x3u);
+    pkt[3] = 0x00;
+
+    /* Release everything -> console back to 0x7; RT alone is Option again. */
     memset(pkt, 0, sizeof(pkt));
     pkt[0] = 0x00; pkt[1] = 0x14;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x7u);
+    pkt[5] = 0xFF;
+    usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
+    usb_joystick_service();
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_CONSOLE_INJECT), 0x3u);
+    pkt[5] = 0x00;
     usb_joystick_xbox360_report(slot, pkt, sizeof(pkt));
     usb_joystick_service();
     CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) == 0u);
