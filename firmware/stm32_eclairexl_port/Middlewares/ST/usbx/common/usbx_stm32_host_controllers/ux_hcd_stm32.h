@@ -153,5 +153,40 @@ UINT                _ux_hcd_stm32_transfer_abort(UX_HCD_STM32 *hcd_stm32, UX_TRA
 #define ux_hcd_stm32_interrupt_handler               _ux_hcd_stm32_interrupt_handler
 
 
+/* Tonnere: split-transaction (TT) support for LS/FS devices behind a
+   high-speed hub on a high-speed root port (OTG_HS + ULPI PHY + USB2514).
+   Must be called after every HAL_HCD_HC_Init for a channel. It finds the
+   nearest high-speed hub above the device and hands its address and port to
+   HAL, which then issues SSPLIT/CSPLIT. For every other topology it clears
+   the hub info, so the full-speed core behaves exactly as before.  */
+static inline VOID _ux_hcd_stm32_hc_hub_info_set(UX_HCD_STM32 *hcd_stm32, UINT channel, UX_DEVICE *device)
+{
+#if UX_MAX_DEVICES > 1
+UX_DEVICE   *child = device;
+UX_DEVICE   *parent;
+
+    if (device -> ux_device_speed != UX_HIGH_SPEED_DEVICE &&
+        HAL_HCD_GetCurrentSpeed(hcd_stm32 -> hcd_handle) == HCD_DEVICE_SPEED_HIGH)
+    {
+        parent = device -> ux_device_parent;
+        while (parent != UX_NULL && parent -> ux_device_speed != UX_HIGH_SPEED_DEVICE)
+        {
+            child = parent;
+            parent = parent -> ux_device_parent;
+        }
+        if (parent != UX_NULL)
+        {
+            HAL_HCD_HC_SetHubInfo(hcd_stm32 -> hcd_handle, (uint8_t)channel,
+                                  (uint8_t)parent -> ux_device_address,
+                                  (uint8_t)child -> ux_device_port_location);
+            return;
+        }
+    }
+#else
+    UX_PARAMETER_NOT_USED(device);
+#endif
+    HAL_HCD_HC_ClearHubInfo(hcd_stm32 -> hcd_handle, (uint8_t)channel);
+}
+
 #endif
 

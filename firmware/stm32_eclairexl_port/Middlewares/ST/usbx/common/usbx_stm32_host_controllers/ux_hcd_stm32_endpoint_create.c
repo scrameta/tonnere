@@ -168,9 +168,17 @@ UINT                    endpoint_type;
         }
         else
         {
+            /* Tonnere: on a high-speed root port the frame counter counts
+               125 us microframes, so a LS/FS interval (in ms) behind a
+               high-speed hub is 8 times as many counts.  */
+            ULONG interval = endpoint -> ux_endpoint_descriptor.bInterval;
+            if (HAL_HCD_GetCurrentSpeed(hcd_stm32 -> hcd_handle) == HCD_DEVICE_SPEED_HIGH)
+                interval <<= 3;
+            if (interval > 0xFF)
+                interval = 0xFF;
 
             /* Set the interval mask for other endpoints.  */
-            ed -> ux_stm32_ed_interval_mask = endpoint -> ux_endpoint_descriptor.bInterval;
+            ed -> ux_stm32_ed_interval_mask = (UCHAR)interval;
             ed -> ux_stm32_ed_interval_mask |= ed -> ux_stm32_ed_interval_mask >> 1;
             ed -> ux_stm32_ed_interval_mask |= ed -> ux_stm32_ed_interval_mask >> 2;
             ed -> ux_stm32_ed_interval_mask |= ed -> ux_stm32_ed_interval_mask >> 4;
@@ -179,6 +187,10 @@ UINT                    endpoint_type;
 
         /* Select a transfer time slot with least traffic.  */
         ed -> ux_stm32_ed_interval_position =  (UCHAR)_ux_hcd_stm32_least_traffic_list_get(hcd_stm32);
+
+        /* Tonnere: the slot must be reachable with this mask, or the
+           endpoint is never scheduled.  */
+        ed -> ux_stm32_ed_interval_position &=  ed -> ux_stm32_ed_interval_mask;
 
         /* Attach the ed to periodic ed list.  */
         ed -> ux_stm32_ed_next_ed = hcd_stm32 -> ux_hcd_stm32_periodic_ed_head;
@@ -202,6 +214,7 @@ UINT                    endpoint_type;
                     device_speed,
                     endpoint_type,
                     endpoint -> ux_endpoint_descriptor.wMaxPacketSize);
+    _ux_hcd_stm32_hc_hub_info_set(hcd_stm32, channel_index, device);
 
     /* Reset toggles.  */
     hcd_stm32 -> hcd_handle -> hc[ed -> ux_stm32_ed_channel].toggle_in = 0;

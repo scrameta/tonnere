@@ -117,6 +117,11 @@ UX_HCD_STM32          *hcd_stm32;
     hcd_stm32 -> hcd_handle = (HCD_HandleTypeDef*)hcd -> ux_hcd_irq;
     hcd_stm32 -> hcd_handle -> pData = hcd;
 
+    /* Tonnere: the FS core has 8 host channels and the HS core 12; never hand
+       out a channel the core does not have.  */
+    if (hcd_stm32 -> hcd_handle -> Init.Host_channels < hcd_stm32 -> ux_hcd_stm32_nb_channels)
+        hcd_stm32 -> ux_hcd_stm32_nb_channels =  hcd_stm32 -> hcd_handle -> Init.Host_channels;
+
     /* Allocate the list of eds.   */
     hcd_stm32 -> ux_hcd_stm32_ed_list =  _ux_utility_memory_allocate(UX_NO_ALIGN, UX_REGULAR_MEMORY, sizeof(UX_HCD_STM32_ED) *_ux_system_host -> ux_system_host_max_ed);
     if (hcd_stm32 -> ux_hcd_stm32_ed_list == UX_NULL)

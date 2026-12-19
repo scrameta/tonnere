@@ -155,6 +155,7 @@ UCHAR *                 saved_request_data_pointer;
                     device_speed,
                     EP_TYPE_CTRL,
                     endpoint -> ux_endpoint_descriptor.wMaxPacketSize);
+    _ux_hcd_stm32_hc_hub_info_set(hcd_stm32, ed -> ux_stm32_ed_channel, endpoint -> ux_endpoint_device);
 
     /* Send the SETUP packet.  */
     HAL_HCD_HC_SubmitRequest(hcd_stm32 -> hcd_handle, ed -> ux_stm32_ed_channel, 0, EP_TYPE_CTRL, USBH_PID_SETUP, setup_request, 8, 0);
@@ -208,6 +209,7 @@ UCHAR *                 saved_request_data_pointer;
                             device_speed,
                             EP_TYPE_CTRL,
                             endpoint -> ux_endpoint_descriptor.wMaxPacketSize);
+            _ux_hcd_stm32_hc_hub_info_set(hcd_stm32, ed -> ux_stm32_ed_channel, endpoint -> ux_endpoint_device);
 
             /* Set the current status to data IN.  */
             ed -> ux_stm32_ed_status = UX_HCD_STM32_ED_STATUS_CONTROL_DATA_IN;
@@ -300,6 +302,7 @@ UCHAR *                 saved_request_data_pointer;
                 device_speed,
                 EP_TYPE_CTRL,
                 endpoint -> ux_endpoint_descriptor.wMaxPacketSize);
+    _ux_hcd_stm32_hc_hub_info_set(hcd_stm32, ed -> ux_stm32_ed_channel, endpoint -> ux_endpoint_device);
 
     /* Save the pending transfer in the ED.  */
     ed -> ux_stm32_ed_transfer_request = transfer_request;

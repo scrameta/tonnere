@@ -35,6 +35,7 @@
 #include "stm32f4xx_hal.h"
 #include "logger.h"
 #include <string.h>
+#include "board.h"                          /* BOARD_HAS_USB_HS, hhcd_USB_OTG_HS */
 extern HCD_HandleTypeDef hhcd_USB_OTG_FS;   /* declared in usbh_conf or main */
 
 /* USER CODE END Includes */
@@ -150,6 +151,17 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
                                    (ULONG)&hhcd_USB_OTG_FS);
     if (s != UX_SUCCESS) return UX_ERROR;
 
+#if BOARD_HAS_USB_HS
+    /* Board 0.61: second host controller, OTG_HS through the USB3300 ULPI
+     * PHY. SW2 decides whether it is on the rear port or the internal hub,
+     * so both controllers are always hosts and a device works on either. */
+    s = ux_host_stack_hcd_register(_ux_system_host_hcd_stm32_name,
+                                   _ux_hcd_stm32_initialize,
+                                   USB_OTG_HS_PERIPH_BASE,
+                                   (ULONG)&hhcd_USB_OTG_HS);
+    if (s != UX_SUCCESS) return UX_ERROR;
+#endif
+
     {
         static TX_THREAD hid_keyboard_thread;
         VOID *kb_stack;
@@ -165,6 +177,10 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
     /* Bring up the OTG FS hardware via HAL. */
     log_printf("USB: host HCD start\r\n");
     HAL_HCD_Start(&hhcd_USB_OTG_FS);
+#if BOARD_HAS_USB_HS
+    log_printf("USB: HS (ULPI) host HCD start\r\n");
+    HAL_HCD_Start(&hhcd_USB_OTG_HS);
+#endif
   }
 
   /* USER CODE END MX_USBX_Host_Init */
