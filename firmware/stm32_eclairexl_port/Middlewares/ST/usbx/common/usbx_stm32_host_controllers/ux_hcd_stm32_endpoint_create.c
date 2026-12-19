@@ -192,6 +192,11 @@ UINT                    endpoint_type;
            endpoint is never scheduled.  */
         ed -> ux_stm32_ed_interval_position &=  ed -> ux_stm32_ed_interval_mask;
 
+        /* Tonnere: periodic_schedule submits once a full interval has passed
+           since ux_stm32_ed_last_frame; start so the first poll is due now.  */
+        ed -> ux_stm32_ed_last_frame = (USHORT)((HAL_HCD_GetCurrentFrame(hcd_stm32 -> hcd_handle) -
+                                                 (ULONG) ed -> ux_stm32_ed_interval_mask - 1U) & UX_HCD_STM32_FRNUM_MASK);
+
         /* Attach the ed to periodic ed list.  */
         ed -> ux_stm32_ed_next_ed = hcd_stm32 -> ux_hcd_stm32_periodic_ed_head;
         hcd_stm32 -> ux_hcd_stm32_periodic_ed_head = ed;
