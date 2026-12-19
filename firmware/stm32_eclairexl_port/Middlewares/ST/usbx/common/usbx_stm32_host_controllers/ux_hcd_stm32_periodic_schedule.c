@@ -88,16 +88,20 @@ UX_TRANSFER         *transfer_request;
     while (ed != UX_NULL)
     {
 
-        /* Check if the periodic transfer should be scheduled in this frame.  */
-        if ((frame_number & ed -> ux_stm32_ed_interval_mask) == ed -> ux_stm32_ed_interval_position)
+        /* Tonnere: the original test was "frame & mask == position", which
+           the HCD thread only meets if it happens to run in exactly that
+           frame. On a high-speed root (OTG_HS via the USB3300) a frame is a
+           125 us microframe and the slot was nearly always missed, so the
+           hub's status endpoint was never polled and nothing behind it
+           enumerated. Submit instead once at least one interval has passed
+           since the last submit.  */
+        transfer_request = ed -> ux_stm32_ed_transfer_request;
+        if (transfer_request &&
+            ((frame_number - ed -> ux_stm32_ed_last_frame) & UX_HCD_STM32_FRNUM_MASK) >
+                (ULONG) ed -> ux_stm32_ed_interval_mask)
         {
-
-            /* Get the transfer request.  */
-            transfer_request = ed -> ux_stm32_ed_transfer_request;
-
-            /* Check if there is transfer pending.  */
-            if (transfer_request)
             {
+                ed -> ux_stm32_ed_last_frame = (USHORT)(frame_number & UX_HCD_STM32_FRNUM_MASK);
 
                 /* Get Endpoint bmAttributes */
                 ep_bmAttributes = ed -> ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes;

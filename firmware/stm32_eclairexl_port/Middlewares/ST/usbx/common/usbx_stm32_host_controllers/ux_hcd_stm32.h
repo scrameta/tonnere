@@ -115,7 +115,13 @@ typedef struct UX_HCD_STM32_ED_STRUCT
     UCHAR                               ux_stm32_ed_channel;
     UCHAR                               ux_stm32_ed_interval_mask;
     UCHAR                               ux_stm32_ed_interval_position;
+    /* Tonnere: frame (or microframe on a high-speed root) of the last
+       periodic submit, so a slot missed by the HCD thread is caught up.  */
+    USHORT                              ux_stm32_ed_last_frame;
 } UX_HCD_STM32_ED;
+
+/* HFNUM.FRNUM wraps after 0x3FFF in both FS and HS host mode.  */
+#define UX_HCD_STM32_FRNUM_MASK                   0x3FFFU
 
 
 #define USBH_PID_SETUP                            0U
