@@ -669,7 +669,7 @@ begin
 
   pll_vdac1 : pll_vdac
     port map (
-      inclk0 => CLK27_A12,
+      inclk0 => PLL1(0),
       c0     => CLK_PATTERN,
       locked => vdac_lock     -- TODO(tonnere): sync video DAC clock to Atari video
     );
