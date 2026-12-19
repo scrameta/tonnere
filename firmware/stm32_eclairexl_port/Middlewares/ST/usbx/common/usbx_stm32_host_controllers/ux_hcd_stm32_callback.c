@@ -318,8 +318,23 @@ UX_TRANSFER         *transfer_request;
         {
 
             /* Handle URB_NOTREADY state here.  */
+            /* Tonnere: interrupt IN through a TT. The start-split was ACKed
+               (or a complete-split got NYET) and HAL halted the channel with
+               do_csplit set, expecting the caller to issue the complete-split
+               within the next few microframes. Waiting for the next periodic
+               slot is far too late (the hub has dropped the data by then and
+               answers with an error), so issue it straight away.  */
+            if ((((ed -> ux_stm32_ed_endpoint -> ux_endpoint_descriptor.bmAttributes) & UX_MASK_ENDPOINT_TYPE) == UX_INTERRUPT_ENDPOINT) &&
+                (hhcd -> hc[chnum].do_ssplit == 1U) && (hhcd -> hc[chnum].do_csplit == 1U))
+            {
+                HAL_HCD_HC_SubmitRequest(hhcd, chnum,
+                                         (transfer_request -> ux_transfer_request_type & UX_REQUEST_DIRECTION) == UX_REQUEST_IN ? 1 : 0,
+                                         EP_TYPE_INTR, USBH_PID_DATA,
+                                         transfer_request -> ux_transfer_request_data_pointer,
+                                         transfer_request -> ux_transfer_request_requested_length, 0);
+            }
             /* Check if we need to retry the transfer by checking the status.  */
-            if ((ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_SETUP) ||
+            else if ((ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_SETUP) ||
                 (ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_DATA_OUT) ||
                 (ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_CONTROL_STATUS_OUT) ||
                 (ed -> ux_stm32_ed_status == UX_HCD_STM32_ED_STATUS_BULK_OUT))
