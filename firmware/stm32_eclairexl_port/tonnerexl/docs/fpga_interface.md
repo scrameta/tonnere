@@ -1,132 +1,12 @@
 # TonnereXL — STM32 ↔ FPGA interface contract
 
-**Status:** DRAFT v0.9 · **Owner:** firmware (STM32 side) · **Consumer:** FSMC adaptor RTL (FPGA side)
+**Version:** 1 (`IFACE_VERSION = 1`) · **STM32 side:** firmware `fpga_bus` HAL
+(`Platform/fpga_bus_map.h`) · **FPGA side:** `rtl/eclairexl_port/fsmc_adaptor.vhdl`
 
-Authoritative contract between the STM32F407 firmware and the FPGA FSMC adaptor.
-The firmware `fpga_bus` HAL implements exactly what is written here; the RTL must
-match it. To change a field, change *this document first*, bump the version, then
-both sides. **TODO(mark)** marks values the RTL/board decides.
-
-## Changes v0.8 → v0.9 (Atari window mapped 1 byte per 16-bit FSMC halfword)
-
-- On STM32F407 16-bit FSMC (RM0090 §36.5.2), `FSMC_NBL[1:0]` is **always driven
-  `"00"` on reads** and CPU `HADDR[0]` is not wired to the FPGA (`FSMC_A[0]` =
-  `HADDR[1]`), so byte-packed addressing cannot distinguish odd vs even Atari
-  read addresses or select a byte read cycle.
-- Fixed-region slot `000` (`0x60F0_0000 .. 0x60F1_FFFF`, 64K words = 128 KB) now
-  maps **one Atari byte address per 16-bit FSMC halfword** (`0x60F0_0000 + 2*a`),
-  putting all 16 Atari address bits directly on `FSMC_A[15:0]`:
-  - **Write** `*FPGA_ATARI_BYTE_W(a) = val` (8-bit `STRB` to even byte `2*a`):
-    drives `FSMC_NBL = "10"` so the RTL executes a single 8-bit Atari write of
-    `val` at `a` (even or odd) without touching `a + 1`.
-  - **Read** `w = FPGA_ATARI_WORD[a]` (16-bit `LDRH`): returns the live Atari
-    byte in `w[7:0]` and the cached write-only custom-chip register (`CACHE_GTIA`
-    / `CACHE_POKEY` / `CACHE_ANTIC`, or `0xFF` elsewhere) in `w[15:8]`.
-- Fixed-region slot `001` (`FPGA_WIN_ATARI_MIRROR`) is removed and returned to
-  the spare pool; `fpga_atari_mirror_read*()` reads the high byte of
-  `FPGA_ATARI_WORD[addr]` from slot `000`.
-
-## Changes v0.7 → v0.8 (Atari window is byte-access only, both directions)
-
-- The Atari memory window has **no 16-bit cycle in either direction**. It always
-  had none for writes in spirit; now reads are defined the same way. Reason is
-  the core: every read is answered in `MEMORY_DATA(7 downto 0)`, so a halfword
-  read had no defined high half (§8).
-- The RTL answers an 8-bit read by **repeating the byte onto both byte lanes**,
-  so a byte read is valid at any address parity. Before this, an odd-parity byte
-  read sampled lane `D[15:8]` and got the write cache.
-- 8-bit writes keep taking their lane from `ACTION_ADDR_L`; the capture stage now
-  duplicates the driven lane so the write side no longer assumes the payload sits
-  in `D(7 downto 0)`.
-- Fixed-region slot `001` is decoded as the **read-only custom-chip write mirror**
-  (upper half of the core's answer); §2.3 and §8.
-- The RTL does **not** reject a halfword access to this window. Enforcement is
-  firmware-side: `fpga_bus_map.h` provides no `uint16_t` view of the window and
-  `fpga_bus_stm32.c` copies byte-by-byte.
-
-## Changes v0.6 → v0.7 (paddle ADC stream: interleaved dummy rank, 16 registers)
-
-- IRQ line electricals pinned down (previously unspecified; firmware had guessed
-  active-high): `FPGA_IRQ` is **open-drain, active-low** — `'0'` when asserted,
-  `'Z'` otherwise, external pull-up — so the STM32 must arm EXTI on the
-  **falling** edge. §6 updated.
-
-- The paddle ADC DMA stream now writes **sixteen** consecutive registers,
-  `PADDLE_ADC0`–`PADDLE_ADC15` (indices 31–46). The STM32 scan sequence is 16
-  ranks with a dummy rank before every paddle, so slots alternate dummy (even)
-  / paddle (odd); **paddle r = `PADDLE_ADC(2r+1)`**. Reason is measured on
-  hardware: back-to-back paddle conversions bleed - the ADC sample-and-hold
-  cap carries the previous channel's charge onto the next, high-impedance pot
-  node - and the interleaved dummy resets it. Full-sequence scan period
-  doubles (~24 us at current settings); accepted.
-- Slot order is defined by **Atari paddle input number** (0…3 = the four
-  POTI lines of front ports 1/2, 4…7 = console pots). Which STM32 ADC, channel
-  and scan rank carries each input is firmware's choice - the FPGA only sees
-  slot writes in this order.
-- `AUDIO_ADC0`–`AUDIO_ADC3` therefore **move from indices 39–42 to 47–50**
-  (byte base `0x60FE_004E` → `0x60FE_005E`). Audio semantics are unchanged.
-
-## Changes v0.5 → v0.6 (audio ADC DMA stream)
-
-- Added four consecutive write-only registers, `AUDIO_ADC0`–`AUDIO_ADC3`, for
-  a second STM32 ADC regular sequence streamed directly to the FPGA by DMA.
-- Audio sampling is timer-triggered at nominal **44.1 kHz per channel**. One
-  timer trigger starts one four-rank ADC scan; the four conversions then produce
-  four DMA/FSMC writes to `AUDIO_ADC0`…`AUDIO_ADC3`.
-- The audio ADC must use **single-sequence / external-triggered operation**
-  (`CONT=0`), not continuous conversion mode. Otherwise the first timer trigger
-  would start an uncontrolled free-running scan.
-- Added the DMA contract for the audio stream: four 16-bit writes, `MINC=1`,
-  `NDTR=4`, circular mode, continuous ADC DMA requests (`DDS=1`), no normal
-  half/full-transfer interrupts, and FIFO explicitly enabled at 1/4-full.
-- ADC instance is board-pin dependent (**TODO(mark)**: confirm ADC2 or ADC3).
-  Firmware must choose a non-conflicting DMA2 stream/channel supported by RM0090.
-
-## Changes v0.4 → v0.5 (paddle ADC DMA + POT_RESET IRQ)
-
-- Added eight consecutive write-only registers, `PADDLE_ADC0`–`PADDLE_ADC7`,
-  as the destination of the STM32 ADC1→DMA2→FSMC circular stream. Each write
-  carries one right-aligned 12-bit raw ADC sample; the register address identifies
-  the ADC rank/channel.
-- Physical paddle threshold detection moves into the FPGA. The FPGA compares each
-  raw ADC write against one common threshold and updates the corresponding internal
-  POT channel state; there is no per-sample CPU processing.
-- `PADDLE01`/`PADDLE23` are retained as the legacy packed 8-bit paddle-value path;
-  the new physical 8-channel ADC stream does not use them.
-- Added IRQ source bit 4 for the **falling edge of `POT_RESET`**. `POTGO` rising
-  starts the drive-low/discharge phase; `POT_RESET` falling ends it and tells
-  firmware to return the eight paddle GPIOs to analogue mode.
-
-## Changes v0.3 → v0.4 (addressing)
-
-Replaced the flat three-region byte-offset map with an **aperture-banked**
-scheme (§2), because the physical space (2 GiB) far exceeds the STM32's 16 MB
-FSMC reach. FSMC A22..A19 select between two banked RAM apertures (8 MB + 7 MB,
-each with an 8-bit extension register giving physical A29..A22) and a fixed
-1 MB region (`A22..A19 = 1111`) that is never banked and holds the registers,
-SIO handler, and Atari window — so the aperture extension registers can never be
-banked out of reach. Added `APERTURE1_EXT`/`APERTURE2_EXT`. Addresses are now
-quoted in word units; memory sizes in bytes.
-
-## Changes v0.2 → v0.3 (from RTL-implementation review)
-
-- **Joysticks now inject/phys** like console: added `JOY01_PHYS`/`JOY23_PHYS`
-  read registers. Physical joystick ports are wired to the FPGA (`inout`); the
-  FPGA ORs injected + physical into PORTA/PORTB → GTIA, and firmware can read the
-  raw physical state.
-- **Resets collapsed.** The only real difference between warm and cold start is
-  RAM contents, and CONSOLE-reset duplicated CONTROL-reset. Now a **single reset
-  level bit** in CONTROL (firmware toggles low/high). RAM clear is done by
-  FSMC→RAM DMA writes, not a reset variant. Dropped: warm/cold distinction,
-  cold-reset strobe, CONSOLE reset key.
-- **TURBO_DRIVE dropped.** The SIO handler lives *in* the FSMC adaptor RTL and
-  negotiates turbo in-protocol; no register needed.
-- **Shift/Ctrl/Break** are NOT in the 64-key matrix (they're the KR2 column,
-  handled separately in the RTL keyboard-response logic). New `KBD_SPECIAL`
-  register holds these 3 bits, kept separate from console keys (console keys and
-  physical keyboard keys are distinct on the Atari).
-- **SIO region** renamed from "UART" to "SIO handler" — it *is* the in-RTL SIO
-  handler (`sio_handler.vhdl`), a 6-register byte-FIFO block. Interface unchanged.
+Contract between the STM32F407 firmware and the FPGA FSMC adaptor, describing
+what the RTL implements. To change the interface: update this document, bump the
+`version` generic of `fsmc_adaptor`, and adjust the firmware's supported range
+(`FPGA_IFACE_VERSION_MIN/MAX`, §9).
 
 ## 1. Physical bus
 
@@ -160,7 +40,7 @@ The FPGA has a flat physical space of **word addresses A0–A29** (1 Giword =
 2 GiB byte) holding all RAM and the registers, split into **64 blocks** of
 2^24 words (32 MB byte) each, selected by physical `A29..A24`. The top block
 (block 63, `A29..A24 = 111111`) is the **fixed region**, further split 8 ways by
-`A21..A19`.
+`A18..A16` (§2.3).
 
 The STM→FPGA conversion is: `phys(21:0) = FSMC(21:0)`; `phys(29:22) =
 APERTURE1_EXT` if FSMC A22=0, else `APERTURE2_EXT` — **except** when FSMC A22=1
@@ -173,7 +53,7 @@ freeing `phys(18:16)` (a straight passthrough of FSMC A18:A16) to select the
 slot within the fixed region — the trigger bits and the slot-select bits are
 deliberately different, so they don't collide.
 
-| Physical word | Size (byte) | Block(s) `A29:A24` | Contents |
+| Physical word | Size (byte) | Block(s) `A29:A24` | Planned contents |
 | --- | --- | --- | --- |
 | `0x0000_0000 … 0x07FF_FFFF` | 256 MiB | `000000`–`000111` (8) | SDRAM |
 | `0x0800_0000 …` | 32 MiB | `001000` | SRAM1 |
@@ -181,6 +61,21 @@ deliberately different, so they don't collide.
 | `0x0A00_0000 …` | 32 MiB | `001010` | ROM |
 | … | | | (room to grow) |
 | `0x3F00_0000 … 0x3FFF_FFFF` | 32 MiB | `111111` (block 63) | **Fixed region**: Atari / SIO / registers (§2.3) |
+
+**What the RTL routes today.** The adaptor converts each physical block onto the
+Atari core's existing 24-bit DMA address map, so only part of each block is
+backed and the rest aliases:
+
+| Block | Aperture EXT | Core DMA target | Backed by (Tonnere) |
+| --- | --- | --- | --- |
+| `000000`–`000111` | `0x00`–`0x1F` | SDRAM port, 8 MB (`phys(21:0)`; higher bits ignored) | SDRAM |
+| `001000` | `0x20`–`0x23` | RAM port (`RAM_ADDR`) | **SRAM2 chip** (Atari main RAM; SRAM1 is tied off) |
+| `001001`, `001010` | `0x24`–`0x2B` | ROM port (core ROM region) | core ROM |
+| `111111` | n/a (fixed) | Atari window / SIO / registers | §2.3 |
+| any other | | `NO_SELECT` (writes ignored, reads undefined) | |
+
+So "SRAM1" in the planned map is the core's RAM path. On Tonnere that path
+drives the physical SRAM2 chip, and firmware clears Atari RAM via EXT `0x20`.
 
 The STM32's 23 FSMC lines (16 MB reach) can't see 2 GiB directly, so the big RAM
 is reached through **banked apertures**. FSMC A22..A19 select the aperture; each
@@ -277,17 +172,17 @@ inside the fixed region). Index *n* below:
 | 15 | W | JOY23 |
 | 16 | R | JOY01_PHYS |
 | 17 | R | JOY23_PHYS |
-| 18 | W | PADDLE01 |
-| 19 | W | PADDLE23 |
+| 18 | W | POT_TRIGGER_SET (bits 7:0 OR into the POT trigger latches, §3) |
+| 19 | — | unused (writes ignored) |
 | 20 | W | FREEZE_ADDR |
 | 21 | W | FREEZE_DATA_CTRL |
 | 22 | RW | IRQ_ENABLE |
 | 23 | R | IRQ_PENDING |
 | 24 | W1C | IRQ_CLEAR |
-| 25 | RW | DEBUG0 |
-| 26 | RW | DEBUG1 |
-| 27 | RW | DEBUG2 |
-| 28 | RW | DEBUG3 |
+| 25 | R | DEBUG0 (core debug input; writes not stored) |
+| 26 | R | DEBUG1 (core debug input; writes not stored) |
+| 27 | R | DEBUG2 (core debug input; writes not stored) |
+| 28 | R | DEBUG3 (core debug input; writes not stored) |
 | 29 | W | APERTURE1_EXT (phys A29..A22 for aperture 1) |
 | 30 | W | APERTURE2_EXT (phys A29..A22 for aperture 2) |
 | 31 | W | PADDLE_ADC0 (slot 0: dummy, value unused) |
@@ -311,7 +206,8 @@ inside the fixed region). Index *n* below:
 | 49 | W | AUDIO_ADC2 (raw audio ADC rank/channel 2, bits 11:0) |
 | 50 | W | AUDIO_ADC3 (raw audio ADC rank/channel 3, bits 11:0) |
 
-The extension registers are write-only; firmware shadows their values.
+Write-only registers read back as 0, so firmware must shadow any value it
+needs to modify (CONTROL, the aperture extensions, the keyboard matrix).
 Firmware: `fpga_aperture_set_ext(aperture, ext)` / `fpga_aperture_get_ext`.
 
 SIO handler (word offsets 0–5 within its part of the fixed region) — matches
@@ -321,71 +217,74 @@ SIO handler (word offsets 0–5 within its part of the fixed region) — matches
 | ---:| --- | --- |
 | 0 | W | SIO_TX (transmit byte) |
 | 1 | R | SIO_TX_FIFO (full@9 empty@8 count7:0) |
-| 2 | R | SIO_RX (data14:0; read advances) |
+| 2 | R | SIO_RX (cmd-count 14:8, data 7:0; read advances; 0 if empty) |
 | 3 | R | SIO_RX_FIFO (full@9 empty@8 count7:0) |
-| 4 | W | SIO_DIVISOR (applied after tx done) |
+| 4 | RW | SIO_DIVISOR (W: tx divisor 7:0, applied after tx done; R: measured rx divisor) |
 | 5 | R | SIO_FRAMING_ERR (serial@0 command@1, auto-clear) |
 
-Atari window: 32K words / 64 KB, 16-bit cells, within the fixed region.
+Atari window: 64K halfwords, one per Atari byte address, within the fixed region (§8).
 
 ## 3. Register map
 
 ### Identity (R)
-`IFACE_MAGIC` (strawman `0x584C`, **TODO(mark)**), `IFACE_VERSION` (`0x0001`, see §9).
+`IFACE_MAGIC` (`0x584C`, final value open, §10), `IFACE_VERSION` (`0x0001`, see §9).
 
 ### Machine control (W)
 
 | Reg | Bits |
 | --- | --- |
-| `CONTROL` | reset@0 (**level** — SW toggles low/high), pause@1, freezer-enable@2, atari800-mode@3 |
+| `CONTROL` | reset@0 (**level**, 1 = asserted), pause@1, freezer-enable@2, atari800-mode@3, freezer-activate@4, cold-reset@5 |
 | `RAMCONFIG` | RAM config (bits 2:0) |
 | `PERFORMANCE` | 6502 speed/turbo (bits 5:0), VBL-restrict-turbo@8 |
 | `CART` | cartridge type (bits 5:0) |
 | `VIDEO` | mode (2:0), PAL@4, scanlines@5, composite-sync@6 |
 
-`CONTROL.reset` drives the 6502 reset line directly (this is the RESET key /
-system reset). There is no separate cold/warm bit — a cold start is
-"clear RAM via DMA, then pulse reset"; a warm start is "pulse reset".
+`CONTROL.reset` is ORed with the physical console RESET key. In XL/XE mode it
+drives the 6502 reset line. In Atari 800 mode (`atari800-mode=1`) it drives
+ANTIC RNMI instead (the 800's RESET key), unless `cold-reset=1`, which forces a
+real 6502 reset. A cold start is "clear RAM via DMA, then pulse reset with
+cold-reset set"; a warm start is "pulse reset".
 
 ### Keyboard (W)
 
 | Reg | Meaning |
 | --- | --- |
-| `KBD0`–`KBD3` | 64-key matrix, bit *n* = KBCODE *n* (**TODO(mark): confirm scan order**) |
+| `KBD0`–`KBD3` | 64-key matrix, bit *n* = POKEY KBCODE *n* (KBD0 = bits 15:0 … KBD3 = bits 63:48); 1 = pressed |
 | `KBD_SPECIAL` | shift@0, ctrl@1, break@2 — the KR2 non-matrix keys |
 
 Shift/Ctrl/Break drive the RTL's `KEYBOARD_SHIFT/CONTROL/BREAK` signals, which
 the keyboard-response logic asserts on scan columns `00`(break)/`10`(shift)/
-`11`(ctrl). They are NOT matrix positions.
+`11`(ctrl). Matrix lookup is `KEYBOARD_MATRIX(not KEYBOARD_SCAN)`, i.e. by KBCODE. They are NOT matrix positions.
 
 ### Console keys — inject/phys (Start/Select/Option)
 
 | Reg | Acc | Meaning |
 | --- | --- | --- |
-| `CONSOLE_INJECT` | W | inject Start@0/Select@1/Option@2 |
-| `CONSOLE_PHYS` | R | physical console switch state (same layout) |
+| `CONSOLE_INJECT` | W | inject Start@0/Select@1/Option@2, **active-low** (0 = pressed, idle `0b111`) |
+| `CONSOLE_PHYS` | R | physical console switch state (same layout, 0 = pressed) |
 
-FPGA ORs injected + physical into GTIA. (Reset is NOT a console key — see CONTROL.)
+The FPGA ANDs the active-low injected and physical lines, so a press from
+either source is seen by GTIA. (Reset is NOT a console key — see CONTROL.)
 
 ### Joysticks — inject/phys (digital)
 
 | Reg | Acc | Meaning |
 | --- | --- | --- |
-| `JOY01` | W | inject joystick 0 (bits 4:0) + joystick 1 (bits 12:8); each 4 dir + 1 trigger |
+| `JOY01` | W | inject joystick 0 (bits 4:0) + joystick 1 (bits 12:8); each dir 3:0 + trigger@4, **active-low** (idle `0x1F`) |
 | `JOY23` | W | inject joystick 2 + joystick 3 |
 | `JOY01_PHYS` | R | physical joystick ports 0 + 1 (same layout) |
 | `JOY23_PHYS` | R | physical joystick ports 2 + 3 |
 
-Physical joystick ports are wired to the FPGA (`inout`). The FPGA ORs injected +
-physical into PORTA/PORTB → GTIA (mirroring the console inject/phys model), and
+Physical joystick ports are wired to the FPGA (`inout`). The FPGA ANDs the
+active-low injected and physical lines into PORTA/PORTB → GTIA (mirroring the console inject/phys model), and
 firmware can read the raw physical port state — so USB joysticks (injected from
 the STM32) and real Atari joysticks coexist.
 
 ### Paddles
 
-`PADDLE01`, `PADDLE23` are retained as the legacy packed 8-bit paddle-value
-write path (two 8-bit axes per register). They are **not** used for the new
-physical 8-channel ADC path below.
+`POT_TRIGGER_SET` (index 18) ORs bits 7:0 into the eight POT trigger latches
+(bit *r* = paddle *r*), for manual/test use. Index 19 is unused. The normal
+path is the ADC stream below, which sets the same latches.
 
 #### Physical paddle ADC stream (W; DMA target)
 
@@ -425,20 +324,20 @@ ranks in this dummy/paddle order, and **odd slot 2r+1 carries Atari paddle
 input r** (0…3 = POTI lines of front ports 1/2, 4…7 = console pots). Which
 STM32 ADC channel and scan rank carries paddle r is firmware's choice, set to
 match the board wiring; the FPGA identifies channels purely by write position.
-No channel number is carried in the data.
+No channel number is carried in the data. Firmware uses ADC2 for this stream.
 
 **Scan period:** the interleaved dummy doubles the full-sequence scan period
-versus the v0.6 eight-rank scan (~24 us with 3-cycle sample times at the
+versus an eight-rank scan without dummies (~24 us with 3-cycle sample times at the
 current ADC clock). POT threshold timing resolution doubles accordingly; this
 is accepted against the ~14.5 ms paddle window.
 
 **FPGA threshold handling:** on every **odd-slot** write (`PADDLE_ADC1`, `3`,
 …, `15` = paddles 0…7), compare `data[11:0]` against one common paddle threshold.
-A sample at or above the threshold updates the corresponding internal POT
-channel state for the current paddle cycle. Even (dummy) writes must be
-accepted and may be captured for debug, but must not affect POT state.
-Threshold state/re-arm is local RTL state associated with the POT cycle; no
-per-sample STM32 interrupt or software comparison is required.
+A sample **above** the threshold (`data[11:0] > 2700`) sets that paddle's POT
+trigger latch; the latch stays set for the rest of the cycle. All eight latches
+clear while `POT_RESET` is high (the next POT cycle). Even (dummy) writes are
+accepted and ignored. No per-sample STM32 interrupt or software comparison is
+required.
 
 The common threshold is the same for all eight channels. Its value is
 **`2700`** (12-bit, ≈ 2.2 V on a 3.3 V scale); there are no per-channel
@@ -465,8 +364,8 @@ See §6 for the `POTGO` / `POT_RESET` GPIO-drive pacing.
 ### Audio ADC inputs (W; DMA target)
 
 `AUDIO_ADC0`–`AUDIO_ADC3` are four consecutive 16-bit write-only registers for
-the four analogue audio inputs connected to a **different STM32 ADC from the
-paddle ADC**.
+the four analogue audio inputs, sampled by **ADC1** (the paddle stream uses
+ADC2).
 
 The interface is deliberately the same pattern as the paddle stream: the STM32
 ADC regular sequence and DMA destination order define the channel identity.
@@ -519,23 +418,21 @@ to start one complete four-rank sequence. With `CONT=1`, the first trigger would
 start continuous free-running conversion and the sample rate would no longer be
 44.1 kHz/channel.
 
-The timer instance/trigger source is a firmware implementation choice
-(**TODO(mark): select a free ADC regular-trigger timer, e.g. TIM2/TIM3 TRGO**).
-If the timer clock does not divide exactly to 44.1 kHz, firmware may use the
+The trigger is TIM2 TRGO (update event). If the timer clock does not divide exactly to 44.1 kHz, firmware may use the
 nearest practical rate unless exact audio-clock locking is required.
 
 #### Audio ADC DMA contract
 
 Configure the audio ADC/DMA stream as follows:
 
-- ADC instance: **TODO(mark): confirm ADC2 or ADC3 from the board pinout**.
+- ADC instance: ADC1.
 - Regular scan enabled; exactly 4 ranks in a fixed order.
 - 12-bit, right-aligned results.
 - External hardware timer trigger on the selected edge.
 - `CONT=0` — one four-rank sequence per timer trigger.
 - ADC DMA enabled; continuous DMA requests (`DDS=1`).
 - DMA2 peripheral→memory, source = selected `ADCx->DR`.
-- Destination = `AUDIO_ADC0` (`0x60FE_004E`).
+- Destination = `AUDIO_ADC0` (`0x60FE_005E`).
 - Peripheral width = 16 bit; memory width = 16 bit.
 - `PINC=0`, `MINC=1`, `CIRC=1`, `NDTR=4`.
 - Normal half-transfer / transfer-complete DMA interrupts disabled.
@@ -560,9 +457,10 @@ high-rate paddle ADC stream.
 
 #### FPGA handling
 
-The FPGA must accept `AUDIO_ADC0`–`AUDIO_ADC3` as normal no-wait write targets.
-On each write it may simply latch `data[11:0]` into the corresponding latest
-audio-sample register.
+The FPGA accepts `AUDIO_ADC0`–`AUDIO_ADC3` as normal no-wait write targets. Each
+write latches `data[11:0]`, converted from the ADC's offset binary to signed by
+inverting bit 11, and presents it on the adaptor's 16-bit signed `AUDIO_ADCn`
+output (sample in bits 15:4). `tonnere.vhdl` does not consume these outputs yet.
 
 No FPGA→STM32 IRQ is required for the normal audio stream. The DMA write itself
 is the transport and pacing mechanism.
@@ -570,17 +468,20 @@ is the transport and pacing mechanism.
 ### Freezer debug (W)
 `FREEZE_ADDR` (16-bit), `FREEZE_DATA_CTRL` (data 7:0, read@8, write@9, match@10).
 
-### Debug scratch (RW)
-`DEBUG0`–`DEBUG3` — no hardware meaning, for bring-up.
+### Debug (R)
+`DEBUG0`–`DEBUG3` read the adaptor's `DEBUG0`–`DEBUG3` inputs (tied to 0 in
+`tonnere.vhdl`). Writes are decoded but not stored; they exist only to be seen
+on a logic analyser.
 
 ## 5. Inject vs physical (console + joysticks)
 
 Console keys and joysticks each have two sources: the FPGA's physical inputs and
-firmware injection. Firmware writes the `*_INJECT`/`JOYxx` register to assert;
-reads the `*_PHYS` register for real input state. The FPGA ORs them before GTIA.
+firmware injection. Both are active-low (0 = pressed). Firmware clears a bit in
+the `CONSOLE_INJECT`/`JOYxx` register to press, and reads the `*_PHYS` register
+for real input state.
 
-**RTL must:** OR the injected registers with the debounced physical inputs into
-GTIA/PORTA/PORTB; expose raw physical state at the `*_PHYS` registers.
+The RTL ANDs each injected bit with the physical line into GTIA/PORTA/PORTB, so
+either source can press, and exposes the raw physical state at `*_PHYS`.
 
 ## 6. Interrupt controller
 
@@ -600,8 +501,10 @@ EXTI on the **falling** edge. Three registers:
 
 **Edge-triggered.** Every source latches into `IRQ_PENDING` on the **specific
 edge listed below** — one edge, not both edges, not a level. Most sources use a
-rising edge; `POT_RESET` deliberately uses a falling edge. After reset, pending
-is clear and each source needs a fresh qualifying edge to fire.
+rising edge; `POT_RESET` deliberately uses a falling edge. Pending is cleared by
+reset, but the edge detector also resets to 0, so a source whose signal is
+already in its asserted state (e.g. TX FIFO empty, `POT_RESET` low) latches on
+the first clock after reset. Clear `IRQ_PENDING` before enabling.
 
 | Bit | Edge / source | Meaning |
 | --- | --- | --- |
@@ -610,7 +513,7 @@ is clear and each source needs a fresh qualifying edge to fire.
 | 2 | rising: SIO TX empty (drain→empty) | transmit finished (FIFO drained) |
 | 3 | rising: POT_RESET | Atari started a POT cycle; enter paddle drive-low/discharge phase |
 | 4 | **falling: POT_RESET (1→0)** | end paddle drive-low/discharge phase; return STM32 paddle pins to analogue mode |
-| 15:6 | — | reserved (read 0) |
+| 15:5 | — | reserved (read 0) |
 
 **RX read-until-empty rule (load-bearing).** Because bit 1 is a *single* rising
 edge on empty→non-empty, multiple bytes arriving close together may produce only
@@ -622,24 +525,25 @@ assume one IRQ equals one byte. (`drive_service_step` does `while
 The IRQ says *when* to look; the FIFO status registers (`SIO_TX_FIFO`,
 `SIO_RX_FIFO`) say *what state* — poll them for counts/full/empty detail. If the
 opposite transition is ever needed (e.g. TX empty→non-empty, or RX
-non-empty→empty), add it as a separate IRQ bit (6–15 are free).
+non-empty→empty), add it as a separate IRQ bit (5–15 are free).
 
 **Paddle GPIO pacing.** `POTGO` rising (IRQ bit 3) starts a new POT cycle and
 tells firmware to enter the discharge phase: preload the eight paddle GPIO output
 latches low, then switch those pins from analogue mode to push-pull output-low.
 `POT_RESET` is active during that drive-low/reset interval. Its falling edge
-(IRQ bit 5, `1→0`) ends the interval; firmware switches the eight pins back to
+(IRQ bit 4, `1→0`) ends the interval; firmware switches the eight pins back to
 analogue mode so ADC2 can observe the released paddle voltages.
 
 The raw ADC conversions are then streamed continuously by DMA to
-`PADDLE_ADC0`–`PADDLE_ADC7`; the FPGA performs the common-threshold comparison
+`PADDLE_ADC0`–`PADDLE_ADC15`; the FPGA performs the common-threshold comparison
 locally. ThreadX is not part of the time-critical GPIO path: the FPGA IRQ ISR
 handles the `MODER`/`BSRR` changes directly and may notify a thread afterward.
 
 ## 7. SIO handler
 
 The SIO handler lives in the FSMC adaptor RTL (`sio_handler.vhdl`) — a byte-FIFO
-block, addressed at word offsets 0–5 in the SIO region (§2.1). It handles the
+block (from the common core, `rtl/zpu/sio_handler.vhdl`), addressed at word
+offsets 0–5 in the SIO slot (§2.3, STM32 byte base `0x60FC_0000`). It handles the
 SIO serial line to POKEY directly; firmware drive-emulation exchanges SIO frames
 through these FIFOs. Turbo/high-speed SIO is negotiated in-protocol by the
 handler, so there is no turbo register.
@@ -648,9 +552,9 @@ handler, so there is no turbo register.
 | --- | --- | --- |
 | 0 | W | transmit byte (bits 7:0) |
 | 1 | R | tx FIFO status: full@9, empty@8, count 7:0 |
-| 2 | R | receive: data 14:0; reading advances the RX FIFO |
+| 2 | R | receive: command-byte count 14:8, data 7:0; reading advances the RX FIFO (returns 0 when empty) |
 | 3 | R | rx FIFO status: full@9, empty@8, count 7:0 |
-| 4 | W | divisor (applied after transmit completes) |
+| 4 | RW | W: transmit divisor 7:0 (applied after transmit completes); R: measured receive divisor |
 | 5 | R | framing error: serial@0, command@1 (auto-clears on read) |
 
 The raw SIO command line is surfaced as IRQ source 0 (SIO command), so firmware
@@ -703,7 +607,7 @@ Fixed-region slot `001` is unallocated (`NO_SELECT`).
   serial console every 5 s.
 
 ```
-FPGA_IFACE_MAGIC       = 0x584C   /* TODO(mark): finalise */
+FPGA_IFACE_MAGIC       = 0x584C   /* final value open, §10 */
 FPGA_IFACE_VERSION     = 0x0001   /* 1 = first complete interface */
 FPGA_IFACE_VERSION_MIN = 0x0001
 FPGA_IFACE_VERSION_MAX = 0x0001
@@ -712,10 +616,6 @@ FPGA_IFACE_VERSION_MAX = 0x0001
 The RTL reports the `version` generic of `fsmc_adaptor` (default 1). On any
 register-layout change: bump the generic, then adjust the firmware range.
 
-## 10. TODO(mark) the RTL pins down
+## 10. Open items
 
-1. Region offsets of REGS / Atari / SIO (§2).
-2. IRQ pin — PG12/EXTI15_10 (firmware default set).
-3. `IFACE_MAGIC` value (§9).
-4. KBCODE→bit assignment for the 64-key matrix (§3).
-5. Reset polarity (does `CONTROL.reset=1` assert or deassert the 6502 reset line).
+1. `IFACE_MAGIC` final value (currently `0x584C`, §9).
