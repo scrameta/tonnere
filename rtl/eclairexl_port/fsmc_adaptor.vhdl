@@ -42,7 +42,7 @@ entity fsmc_adaptor is
     FSMC_IRQ                : out   std_logic;
 
     -- Configuration registers written by the STM32
-    CONTROL                 : out   std_logic_vector(4 downto 0);
+    CONTROL                 : out   std_logic_vector(5 downto 0);
     RAMCONFIG               : out   std_logic_vector(2 downto 0);
     PERFORMANCE             : out   std_logic_vector(8 downto 0);
     CART                    : out   std_logic_vector(5 downto 0);
@@ -153,7 +153,7 @@ architecture vhdl of fsmc_adaptor is
   signal ADDRESS_SHIFT : std_logic;
   
   -- Register file (CLK domain), _REG/_NEXT pairs
-  signal CONTROL_REG,          CONTROL_NEXT          : std_logic_vector(4 downto 0);
+  signal CONTROL_REG,          CONTROL_NEXT          : std_logic_vector(5 downto 0);
   signal RAMCONFIG_REG,        RAMCONFIG_NEXT        : std_logic_vector(2 downto 0);
   signal PERFORMANCE_REG,      PERFORMANCE_NEXT      : std_logic_vector(8 downto 0);
   signal CART_REG,             CART_NEXT             : std_logic_vector(5 downto 0);
@@ -237,7 +237,7 @@ begin
       IRQ_PENDING_REG      <= (others=>'0');
       IRQ_EDGE_REG         <= (others=>'0');
       POT_RESET_REG        <= '0';
-      CONTROL_REG          <= "00010"; -- 1 = pause Atari
+      CONTROL_REG          <= "000010"; -- 1 = pause Atari
       RAMCONFIG_REG        <= (others=>'0');
       PERFORMANCE_REG      <= (others=>'0');
       CART_REG             <= (others=>'0');
@@ -738,7 +738,7 @@ decode_addr : entity work.complete_address_decoder
 
     if (REG_SELECT = '1' and ACTION_WRITE_ENABLE = '1') then
       if (REG_ADDR_DECODED(2)='1') then  -- CONTROL
-        CONTROL_NEXT <= ACTION_FIFO_D(4 downto 0);
+        CONTROL_NEXT <= ACTION_FIFO_D(5 downto 0);
       end if;
       if (REG_ADDR_DECODED(3)='1') then  -- RAMCONFIG
         RAMCONFIG_NEXT <= ACTION_FIFO_D(2 downto 0);

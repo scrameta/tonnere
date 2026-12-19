@@ -488,7 +488,7 @@ architecture vhdl of tonnere is
   signal stm_sio_command : std_logic;
 
   -- STM32/FSMC adaptor control and status registers
-  signal CONTROL : std_logic_vector(4 downto 0);
+  signal CONTROL : std_logic_vector(5 downto 0);
   signal RAMCONFIG : std_logic_vector(2 downto 0);
   signal PERFORMANCE : std_logic_vector(8 downto 0);
   signal CART : std_logic_vector(5 downto 0);
@@ -993,11 +993,11 @@ PORTA_gen:
   ---------------------------------------------------------------------------
   -- MACHINE RESET request handling (from STM32), as Eclaire
   ---------------------------------------------------------------------------
-  process(reset_atari_request,atari800mode)
+  process(reset_atari_request,atari800mode,CONTROL)
   begin
     reset_atari <= '0';
     antic_rnmi_n <= '1';
-    if (atari800mode='1') then -- TODO: Why was this gated on fkeys(9)?
+    if (atari800mode='1' and  CONTROL(5)='0' ) then 
       antic_rnmi_n <= not(reset_atari_request);
     else
       reset_atari <= reset_atari_request;
