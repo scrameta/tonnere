@@ -878,6 +878,151 @@ static void test_profiles_and_roms(void)
     free(f);
 }
 
+static void write_pack_from_flash(const char *path, const int include_slot[FLASH_SLOT_COUNT],
+                                  int corrupt_slot, uint32_t corrupt_off)
+{
+    struct SimpleFile *f = new_file();
+    uint8_t page[512];
+    int wr = 0;
+
+    CHECK(file_create(path, f) == SimpleFile_OK);
+    for (int slot = 0; slot < FLASH_SLOT_COUNT; slot++) {
+        uint32_t active_bytes = 0u;
+        if (include_slot[slot]) {
+            active_bytes = (slot == FLASH_SLOT_FREEZER)
+                               ? (256u + ROM_FREEZER_BYTES)
+                               : (256u + ROM_BASIC_BYTES + ROM_OS_BYTES);
+        }
+        for (uint32_t off = 0u; off < PROFILE_PACK_SLOT_BYTES; off += sizeof(page)) {
+            uint32_t n = sizeof(page);
+            if (off < active_bytes) {
+                uint32_t rd = active_bytes - off;
+                if (rd > n) rd = n;
+                memset(page, 0xFF, n);
+                CHECK(platform_flash_read(slot, off, page, rd) == 0);
+            } else {
+                memset(page, 0xFF, n);
+            }
+            if (slot == corrupt_slot && corrupt_off >= off && corrupt_off < off + n) {
+                page[corrupt_off - off] ^= 0x55u;
+            }
+            CHECK(file_write(f, page, (int)n, &wr) == SimpleFile_OK && (uint32_t)wr == n);
+        }
+    }
+    file_write_flush();
+    file_close(f);
+    free(f);
+}
+
+static void test_profile_flash_pack(void)
+{
+    struct SimpleFile *f = new_file();
+
+    CHECK(fpga_bus_init() == FPGA_OK);
+    host_platform_flash_reset();
+    machine_config_init();
+    profiles_init();
+    mount_fresh();
+    CHECK(sd_media_is_mounted());
+
+    /* Create source ROMs and populate Flash Slots 0 (Freezer), 1 (P1), 3 (P3) */
+    write_rom_file("/PK_OS1.ROM",  ROM_OS_BYTES,      0x11u);
+    write_rom_file("/PK_BAS1.ROM", ROM_BASIC_BYTES,   0x22u);
+    write_rom_file("/PK_OS3.ROM",  ROM_OS800_BYTES,   0x33u);
+    write_rom_file("/PK_FRZ.ROM",  ROM_FREEZER_BYTES, 0x44u);
+
+    CHECK(file_open_name("/PK_OS1.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_OS);
+    file_close(f);
+    CHECK(file_open_name("/PK_BAS1.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_BASIC);
+    file_close(f);
+    CHECK(file_open_name("/PK_FRZ.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_FREEZER);
+    file_close(f);
+    machine_set_cpu_turbo(8u, 1);
+    machine_set_key_type(KEY_TYPE_ISO);
+    machine_set_fujinet_mode(FUJINET_MODE_NODISK);
+    CHECK(profile_save_flash(1) == 0);
+
+    profiles_init();
+    CHECK(file_open_name("/PK_OS3.ROM", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_load_rom_file(f), (unsigned)ROM_KIND_OS);
+    file_close(f);
+    machine_set_cpu_turbo(2u, 0);
+    machine_set_system(1, 3u);
+    machine_set_key_type(KEY_TYPE_ANSI);
+    CHECK(profile_save_flash(3) == 0);
+
+    /* Export valid pack (Freezer + P1 + P3; P2 & P4 blank) and a corrupt pack */
+    const int inc[FLASH_SLOT_COUNT] = { 1, 1, 0, 1, 0 };
+    write_pack_from_flash("/PROFILES.BIN", inc, -1, 0u);
+    write_pack_from_flash("/BADPACK.BIN",  inc, FLASH_SLOT_PROFILE_3, 256u + ROM_BASIC_BYTES + 17u);
+
+    /* Wipe flash completely, then pre-populate P2 so we verify blank slots preserve P2 */
+    host_platform_flash_reset();
+    machine_config_init();
+    profiles_init();
+    machine_set_cpu_turbo(16u, 0);
+    machine_set_fujinet_mode(FUJINET_MODE_OFF);
+    CHECK(profile_save_flash(2) == 0);
+
+    /* Corrupt pack must be rejected in Pass 1 WITHOUT touching any slot (including P2) */
+    CHECK(file_open_name("/BADPACK.BIN", f) == SimpleFile_OK);
+    CHECK(profile_flash_pack_file(f) < 0);
+    file_close(f);
+    CHECK(profile_load_flash(1, 0) != 0);
+    CHECK(profile_load_flash(2, 0) == 0);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 16u);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_OFF);
+
+    /* Wrong-size file must also be rejected cleanly */
+    CHECK(file_open_name("/PK_OS1.ROM", f) == SimpleFile_OK);
+    CHECK(profile_flash_pack_file(f) < 0);
+    file_close(f);
+
+    /* Valid 640 KB pack flashes exactly 3 slots (Freezer, P1, P3) and preserves P2 */
+    CHECK(file_open_name("/PROFILES.BIN", f) == SimpleFile_OK);
+    CHECK_EQ_U32((unsigned)profile_flash_pack_file(f), 3u);
+    file_close(f);
+
+    /* Verify P1 + Freezer restored from flash pack */
+    machine_config_init();
+    profiles_init();
+    uint32_t ap_os = fpga_aperture_seek(ROM_APERTURE, ROM_OS_PHYS_WORD);
+    CHECK(fpga_aperture_fill8(ROM_APERTURE, ap_os, 0x00u, ROM_OS_BYTES) == FPGA_OK);
+    uint32_t ap_frz = fpga_aperture_seek(ROM_APERTURE, ROM_FREEZER_PHYS_WORD);
+    CHECK(fpga_aperture_fill8(ROM_APERTURE, ap_frz, 0x00u, 256u) == FPGA_OK);
+
+    CHECK(profile_load_flash(1, 0) == 0);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 8u);
+    CHECK_EQ_U32((unsigned)machine_get_cpu_vblank_only(), 1u);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_NODISK);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0x11u);
+    CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x22u);
+    CHECK_EQ_U32(sdram_byte(ROM_FREEZER_PHYS_WORD, 0u), 0x44u);
+    CHECK(machine_get_freezer_enable());
+
+    /* Verify P2 was untouched by the blank slot in PROFILES.BIN */
+    CHECK(profile_load_flash(2, 0) == 0);
+    CHECK_EQ_U32(machine_get_cpu_turbo(), 16u);
+    CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_OFF);
+
+    /* Verify P3 (10K 800 OS + ANSI) restored cleanly */
+    CHECK(profile_load_flash(3, 0) == 0);
+    CHECK_EQ_U32((unsigned)machine_get_atari800_mode(), 1u);
+    CHECK_EQ_U32(machine_get_ram_select(), 3u);
+    CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x0000u), 0xFFu);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x1800u), 0x33u);
+
+    /* Slot 4 remained blank */
+    CHECK(profile_load_flash(4, 0) != 0);
+
+    unmount();
+    free(f);
+}
+
 void run_menu_tests(void)
 {
     CHECK(fpga_bus_init() == FPGA_OK);
@@ -905,6 +1050,7 @@ void run_menu_tests(void)
     test_mainmenu_settings_and_debug();
     test_mainmenu_devices_and_cart();
     test_profiles_and_roms();
+    test_profile_flash_pack();
 
     tx_semaphore_get(&s_done, TX_WAIT_FOREVER);
     sd_media_detach();

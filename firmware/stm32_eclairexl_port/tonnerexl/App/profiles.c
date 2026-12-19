@@ -770,3 +770,174 @@ int profile_save_sd(void)
     log_puts("profile: saved /TONNERE.CFG\r\n");
     return 0;
 }
+
+/* ---- Single-file 640 KB ROM/profile pack flasher (PROFILES.BIN) ---- */
+
+static int file_read_exact_at(struct SimpleFile *f, uint32_t off, void *dst, uint32_t len)
+{
+    if (file_seek(f, (int)off) != SimpleFile_OK) return -1;
+    uint8_t *p = (uint8_t *)dst;
+    uint32_t done = 0u;
+    while (done < len) {
+        int got = 0;
+        if (file_read(f, p + done, (int)(len - done), &got) != SimpleFile_OK || got <= 0) {
+            return -1;
+        }
+        done += (uint32_t)got;
+    }
+    return 0;
+}
+
+static int crc_file_range(struct SimpleFile *f, uint32_t off, uint32_t len, uint32_t *crc)
+{
+    if (file_seek(f, (int)off) != SimpleFile_OK) return -1;
+    uint32_t done = 0u;
+    while (done < len) {
+        uint32_t n = len - done;
+        if (n > ROM_CHUNK_BYTES) n = ROM_CHUNK_BYTES;
+        int got = 0;
+        if (file_read(f, s_chunk, (int)n, &got) != SimpleFile_OK || (uint32_t)got != n) {
+            return -1;
+        }
+        *crc = crc32_update(*crc, s_chunk, n);
+        done += n;
+    }
+    return 0;
+}
+
+static int stream_file_to_flash(struct SimpleFile *f, uint32_t file_off,
+                                int slot, uint32_t flash_off, uint32_t len)
+{
+    if (file_seek(f, (int)file_off) != SimpleFile_OK) return -1;
+    uint32_t done = 0u;
+    while (done < len) {
+        uint32_t n = len - done;
+        if (n > ROM_CHUNK_BYTES) n = ROM_CHUNK_BYTES;
+        int got = 0;
+        if (file_read(f, s_chunk, (int)n, &got) != SimpleFile_OK || (uint32_t)got != n) {
+            return -1;
+        }
+        if (platform_flash_write(slot, flash_off + done, s_chunk, n) != 0) {
+            return -1;
+        }
+        done += n;
+    }
+    return 0;
+}
+
+int profile_flash_pack_file(struct SimpleFile *f)
+{
+    if (!f) return -1;
+    if ((uint32_t)file_size(f) != PROFILE_PACK_BYTES) {
+        log_printf("profile: pack wrong size %d (expected %u)\r\n",
+                   file_size(f), (unsigned)PROFILE_PACK_BYTES);
+        return -1;
+    }
+
+    uint8_t slot_present[FLASH_SLOT_COUNT];
+    uint32_t slot_flags[FLASH_SLOT_COUNT];
+    memset(slot_present, 0, sizeof(slot_present));
+    memset(slot_flags, 0, sizeof(slot_flags));
+
+    /* Pass 1: verify EVERY non-empty slot's magic, version, and CRC32 before
+     * erasing a single STM32 flash sector. */
+    for (int slot = 0; slot < FLASH_SLOT_COUNT; slot++) {
+        uint32_t base = (uint32_t)slot * PROFILE_PACK_SLOT_BYTES;
+        uint8_t hdr_raw[FLASH_HDR_BYTES];
+        if (file_read_exact_at(f, base, hdr_raw, FLASH_HDR_BYTES) != 0) return -1;
+
+        uint32_t magic = 0u;
+        memcpy(&magic, hdr_raw, 4u);
+        if (magic == 0xFFFFFFFFu) {
+            continue; /* blank slot: leave existing flash untouched */
+        }
+
+        if (slot == FLASH_SLOT_FREEZER) {
+            struct freezer_flash_hdr fhdr;
+            memcpy(&fhdr, hdr_raw, sizeof(fhdr));
+            if (fhdr.magic != FREEZER_MAGIC || fhdr.version != FREEZER_VERSION ||
+                fhdr.rom_len != ROM_FREEZER_BYTES) {
+                log_printf("profile: pack bad freezer header magic=%08lX\r\n",
+                           (unsigned long)fhdr.magic);
+                return -1;
+            }
+            uint32_t crc = crc32_init();
+            crc = crc32_update(crc, hdr_raw + 16u, FLASH_HDR_BYTES - 16u);
+            if (crc_file_range(f, base + FREEZER_DATA_OFF, ROM_FREEZER_BYTES, &crc) != 0) {
+                return -1;
+            }
+            if (crc32_final(crc) != fhdr.crc32) {
+                log_puts("profile: pack freezer CRC mismatch\r\n");
+                return -1;
+            }
+            slot_present[slot] = 1u;
+        } else {
+            struct profile_flash_hdr phdr;
+            memcpy(&phdr, hdr_raw, sizeof(phdr));
+            if (phdr.magic != PROFILE_MAGIC || phdr.version != PROFILE_VERSION) {
+                log_printf("profile: pack bad P%d header magic=%08lX\r\n",
+                           slot, (unsigned long)phdr.magic);
+                return -1;
+            }
+            uint32_t crc = crc32_init();
+            crc = crc32_update(crc, hdr_raw + 16u, FLASH_HDR_BYTES - 16u);
+            if (phdr.flags & PROF_FLAG_HAS_BASIC) {
+                if (crc_file_range(f, base + PROF_BASIC_OFF, ROM_BASIC_BYTES, &crc) != 0) {
+                    return -1;
+                }
+            }
+            if (phdr.flags & PROF_FLAG_HAS_OS) {
+                if (crc_file_range(f, base + PROF_OS_OFF, ROM_OS_BYTES, &crc) != 0) {
+                    return -1;
+                }
+            }
+            if (crc32_final(crc) != phdr.crc32) {
+                log_printf("profile: pack P%d CRC mismatch\r\n", slot);
+                return -1;
+            }
+            slot_present[slot] = 1u;
+            slot_flags[slot]   = phdr.flags;
+        }
+    }
+
+    /* Pass 2: erase and program only the verified non-empty slots (and only
+     * their active header/ROM bytes, skipping trailing 0xFF padding). */
+    int flashed = 0;
+    for (int slot = 0; slot < FLASH_SLOT_COUNT; slot++) {
+        if (!slot_present[slot]) continue;
+        uint32_t base = (uint32_t)slot * PROFILE_PACK_SLOT_BYTES;
+        if (platform_flash_erase(slot) != 0) {
+            log_printf("profile: pack erase failed on slot %d\r\n", slot);
+            return -1;
+        }
+        if (stream_file_to_flash(f, base, slot, 0u, FLASH_HDR_BYTES) != 0) return -1;
+        if (slot == FLASH_SLOT_FREEZER) {
+            if (stream_file_to_flash(f, base + FREEZER_DATA_OFF, slot,
+                                     FREEZER_DATA_OFF, ROM_FREEZER_BYTES) != 0) {
+                return -1;
+            }
+        } else {
+            if (slot_flags[slot] & PROF_FLAG_HAS_BASIC) {
+                if (stream_file_to_flash(f, base + PROF_BASIC_OFF, slot,
+                                         PROF_BASIC_OFF, ROM_BASIC_BYTES) != 0) {
+                    return -1;
+                }
+            }
+            if (slot_flags[slot] & PROF_FLAG_HAS_OS) {
+                if (stream_file_to_flash(f, base + PROF_OS_OFF, slot,
+                                         PROF_OS_OFF, ROM_OS_BYTES) != 0) {
+                    return -1;
+                }
+            }
+        }
+        flashed++;
+    }
+
+    if (slot_present[FLASH_SLOT_FREEZER]) {
+        s_freezer_loaded = 0;
+        s_freezer_dirty  = 0;
+    }
+
+    log_printf("profile: flashed %d slot(s) from pack\r\n", flashed);
+    return flashed;
+}

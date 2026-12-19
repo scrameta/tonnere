@@ -91,6 +91,15 @@ unsigned profile_load_sd(int apply_video);
  * Returns 0 on success, -1 if SD not mounted or write fails. */
 int profile_save_sd(void);
 
+/* Flash a 640 KB ROM/profile pack (5 x 128 KB slots matching STM32 Sectors
+ * 7..11, created by tools/make_profiles_image.py) from an open SD file.
+ * Verifies every non-empty slot's magic + CRC32 BEFORE erasing any flash
+ * sector; empty (0xFFFFFFFF) slots are skipped. Returns number of flashed
+ * slots (>=0) on success, or -1 on invalid/corrupt file or I/O error. */
+#define PROFILE_PACK_SLOT_BYTES (128u * 1024u)
+#define PROFILE_PACK_BYTES      (5u * PROFILE_PACK_SLOT_BYTES)
+int profile_flash_pack_file(struct SimpleFile *f);
+
 #ifdef __cplusplus
 }
 #endif

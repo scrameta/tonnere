@@ -680,6 +680,34 @@ static int menu_act_save_sd(void *menu_data, struct menu_input *in, void *user_d
     return 0;
 }
 
+static int menu_act_flash_pack(void *menu_data, struct menu_input *in, void *user_data)
+{
+    struct settings_menu_data *d = (struct settings_menu_data *)menu_data;
+    (void)in;
+    (void)user_data;
+
+    if (!sd_media_is_mounted()) return 0;
+    struct SimpleFile *f = menu_file_handle();
+    if (!f) return 0;
+
+    file_init(f);
+    file_selector_set_type("BIN");
+    file_selector_filter = filter_specified;
+    file_selector(f);
+    if (file_name(f)[0] != '\0') {
+        console_clear();
+        console_goto(0, 0);
+        console_printf("Flashing %s...\r\nDO NOT POWER OFF", file_name(f));
+        console_flush();
+        int n = profile_flash_pack_file(f);
+        file_close(f);
+        if (n > 0) {
+            settings_load_profile(d, profile_active());
+        }
+    }
+    return 0;
+}
+
 static int menu_act_warm_reboot(void *menu_data, struct menu_input *in, void *user_data)
 {
     int *res = (int *)menu_data;
@@ -763,6 +791,7 @@ int mainmenu_settings(void)
         { 0, { .txt = 0 }, 0, 0 },
         { 0, { .txt = "Save Flash" }, menu_act_save_flash, MENU_FLAG_FIRE },
         { 0, { .txt = "Save SD" }, menu_act_save_sd, MENU_FLAG_FIRE | MENU_FLAG_SD },
+        { 0, { .txt = "Flash Pack" }, menu_act_flash_pack, MENU_FLAG_FIRE | MENU_FLAG_SD },
         { 0, { .txt = "Warm Reboot" }, menu_act_warm_reboot,
           MENU_FLAG_FIRE | MENU_FLAG_MAYEXIT },
         { 0, { .txt = "Cold Reboot" }, menu_act_cold_reboot,
