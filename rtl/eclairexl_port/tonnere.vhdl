@@ -269,7 +269,7 @@ architecture vhdl of tonnere is
   ---------------------------------------------------------------------------
 
   constant GENERIC_INTERNAL_ROM : integer := 1;      -- 16k os+basic (block RAM)
-  constant GENERIC_INTERNAL_RAM : integer := 2097152;      -- RAM is external SRAM2 now
+  constant GENERIC_INTERNAL_RAM : integer := 524288;      -- RAM is external SRAM2 now
   constant GENERIC_SID          : integer := 0;
 
   ---------------------------------------------------------------------------
@@ -488,7 +488,7 @@ architecture vhdl of tonnere is
   signal stm_sio_command : std_logic;
 
   -- STM32/FSMC adaptor control and status registers
-  signal CONTROL : std_logic_vector(3 downto 0);
+  signal CONTROL : std_logic_vector(4 downto 0);
   signal RAMCONFIG : std_logic_vector(2 downto 0);
   signal PERFORMANCE : std_logic_vector(8 downto 0);
   signal CART : std_logic_vector(5 downto 0);
@@ -1227,6 +1227,7 @@ PORTA_gen:
   pause_atari <= CONTROL(1);
   freezer_enable <= CONTROL(2);
   atari800mode <= CONTROL(3);
+  freezer_activate <= CONTROL(4);
 
   ram_select <= RAMCONFIG;
 
