@@ -304,6 +304,7 @@ architecture vhdl of tonnere is
     port (
       inclk0 : in  std_logic := '0';
       c0     : out std_logic;   -- CLK1_536 (I2S master clock)
+      c1     : out std_logic;   -- CLK6_144 (SPDIF)
       locked : out std_logic
     );
   end component;
@@ -374,6 +375,7 @@ architecture vhdl of tonnere is
   signal CLK112_N   : std_logic;
   signal CLK_PATTERN: std_logic;
   signal CLK1_536   : std_logic;
+  signal CLK6_144    : std_logic;
 
   -- PIA
   SIGNAL CA1_IN : STD_LOGIC;
@@ -661,6 +663,7 @@ begin
     port map (
       inclk0 => CLK27_A12,
       c0     => CLK1_536,
+      c1     => CLK6_144,
       locked => aud_lock
     );
 
@@ -708,7 +711,6 @@ begin
   -- S/PDIF: no encoder yet. Kept tri-stated: on the first 0.61 boards the
   -- Toslink TX (U1) has its supply and data pins swapped, so this ball is
   -- wired to the LED supply input until the board is reworked.
-  FPGAAUD_SPDIF <= 'Z';
   ESP_MISO  <= 'Z';                      -- TODO(tonnere): ESP32 SPI slave
 
   -- Second SRAM chip and (for now) SRAM1: the ported core uses SDRAM only.
@@ -1479,5 +1481,42 @@ PORTA_gen:
   HDMI_D0N <= DDIO_OUT(2);
   HDMI_CKP <= DDIO_OUT(1);
   HDMI_CKN <= DDIO_OUT(0);
+
+-- Digital audio output
+spdif_on : if enable_spdif=1 generate 
+
+filter_left : entity work.simple_low_pass_filter
+PORT MAP 
+( 
+	CLK => clk,
+	AUDIO_IN => AUDIO_L_PCM,
+	SAMPLE_IN => enable_179_early,
+	AUDIO_OUT => AUDIO_L_PCM_FILTERED
+);
+
+filter_right : entity work.simple_low_pass_filter
+PORT MAP 
+( 
+	CLK => clk,
+	AUDIO_IN => AUDIO_R_PCM,
+	SAMPLE_IN => enable_179_early,
+	AUDIO_OUT => AUDIO_R_PCM_FILTERED
+);
+
+---- todo: clock domain crossing!
+spdif : entity work.spdif_transmitter
+ port map(
+  bit_clock => CLK6_144, -- 128x Fsample (6.144MHz for 48K samplerate)
+  left_in(23) => not(AUDIO_L_PCM_FILTERED(15)),
+  left_in(22 downto 8) => std_logic_vector(AUDIO_L_PCM_FILTERED(14 downto 0)),
+  left_in(7 downto 0) => (others=>'0'),
+  right_in(23) => not(AUDIO_R_PCM_FILTERED(15)),
+  right_in(22 downto 8) => std_logic_vector(AUDIO_R_PCM_FILTERED(14 downto 0)),
+  right_in(7 downto 0) => (others=>'0'),
+  spdif_out => spdif_out
+ );
+ 
+ FPGAAUD_SPDIF <= spdif_out; -- TODO wrong clock domain
+end generate spdif_on;
 
 end vhdl;
