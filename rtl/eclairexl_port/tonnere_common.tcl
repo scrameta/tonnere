@@ -32,6 +32,16 @@ set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_B*
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_B*
 set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_B*
 
+# Atari RAM: external async SRAM2 (sram.vhdl).
+# WE_N, OE_N, DQ out and DQ output enable come straight from registers and pack into the IOEs,
+# which fixes their clock-to-pin time; sram.vhdl relies on that for the write strobe timing.
+# SRAM2_A / LB_N / UB_N go through a read/write mux, so they cannot pack (see tonnere.sdc).
+# No FAST_INPUT_REGISTER on SRAM2_D: read data feeds the core combinationally.
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_W_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_OE_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_D[*]
+set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to SRAM2_D[*]
+
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2P
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2N
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D1P

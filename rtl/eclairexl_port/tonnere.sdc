@@ -28,6 +28,34 @@ set_clock_groups -asynchronous \
   -group { pll_hdmi1|altpll_component|auto_generated|pll1|clk[0] \
            pll_hdmi1|altpll_component|auto_generated|pll1|clk[1] } 
 			  			 
+# ---------------------------------------------------------------------------
+# Atari RAM: external async SRAM2 (IS61WV-10, 10ns), driven by sram.vhdl.
+# Write strobe, write data, DQ enable and OE are IOE registers placed by
+# construction (see sram.vhdl), so they need no output delay here.
+#
+# During a write the SRAM pins take sram.vhdl's registered address and byte
+# lanes through a read/write mux. They must be at the pins before WE falls,
+# which is E+T/2 (8.8ns) plus WE's clock latency and IOE clock-to-pin time.
+# set_max_delay has no latch clock here (no output delay on these ports), so it
+# is a plain launch-to-pin check that includes the launch clock latency. 13.0ns
+# is 8.8ns plus a fast-corner estimate (~4.2ns) of WE's latency + tco, so it
+# compares slow-corner address arrival against an early WE fall.
+#
+# Reads still see the core's address combinationally and have two clk cycles
+# to settle, as before; those paths are left unconstrained, as before.
+#
+# Read data: valid at the pin no later than 11.0ns after the edge that drops
+# OE (IOE-packed OE tco + tDOE 4.5ns + board), captured by the next edge.
+# SRAM2_A[19:18] and SRAM2_CE_N are tied constant and have no timing paths.
+# ---------------------------------------------------------------------------
+set sram_clk [get_clocks {pll_atari1|altpll_component|auto_generated|pll1|clk[1]}]
+
+set_max_delay -from [get_registers {*sram1|wr_addr_reg[*] *sram1|wr_lb_n_reg *sram1|wr_ub_n_reg *sram1|write_reg*}] \
+              -to   [get_ports {SRAM2_A[*] SRAM2_LB_N SRAM2_UB_N}] 13.0
+
+set_input_delay -clock $sram_clk -max 11.0 [get_ports {SRAM2_D[*]}]
+set_input_delay -clock $sram_clk -min  1.5 [get_ports {SRAM2_D[*]}]
+
 # Waive port rate check on DAC outputs.
 # Slow/100C model is overly pessimistic for 5-40C operating range.
 # THS7316 36MHz reconstruction filter absorbs any marginal edge timing.

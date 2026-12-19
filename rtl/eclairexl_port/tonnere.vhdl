@@ -795,6 +795,7 @@ begin
     PORT MAP (
       WREN        => RAM_WRITE_ENABLE,
       clk         => CLK,
+      clk_fast    => CLK224,           -- 4x CLK: places the write strobe mid-cycle
       reset_n     => RESET_N,
       request     => RAM_REQUEST,
       width_16bit => PBI_WIDTH_16BIT_ACCESS,
