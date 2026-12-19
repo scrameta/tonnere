@@ -671,7 +671,7 @@ begin
     port map (
       inclk0 => PLL1(0),
       c0     => CLK_PATTERN,
-      locked => vdac_lock     -- TODO(tonnere): sync video DAC clock to Atari video
+      locked => vdac_lock     -- CLK_PATTERN = 4.5 x CLK_PIXEL (one 9-bit DDR symbol per pixel)
     );
 
   pll_hdmi1 : pll_hdmi
@@ -1377,13 +1377,18 @@ PORTA_gen:
   VDAC_HSYNC <= VGA_HSYNC;
   VDAC_VSYNC <= VGA_VSYNC;
 
+  -- Both DACs capture the pixel on CLK_PIXEL, the clock pll_vdac multiplies
+  -- by 4.5 to make CLK_PATTERN, so the pattern is locked to the pixels.
+  -- Capturing on CLK gave a still stripe pattern at the picture edges in
+  -- the 480p/576p modes (scandoubler_hdmi pixels sampled at ~2.1x CLK).
+
   -- Board 0.51: two pins per channel, DDR pulse patterns.
   gen_vdac_051 : if BOARD_REV = 51 generate
     vdac : entity work.sdm_dac_video
       port map (
         clk_pattern => CLK_PATTERN,
         rst_n => RESET_N,
-        clk_pixel => CLK,
+        clk_pixel => CLK_PIXEL,
         in_r => VGA_R,
         in_g => VGA_G,
         in_b => VGA_B,
@@ -1403,7 +1408,7 @@ PORTA_gen:
       port map (
         clk_pattern => CLK_PATTERN,
         rst_n => RESET_N,
-        clk_pixel => CLK,
+        clk_pixel => CLK_PIXEL,
         in_r => VGA_R,
         in_g => VGA_G,
         in_b => VGA_B,
