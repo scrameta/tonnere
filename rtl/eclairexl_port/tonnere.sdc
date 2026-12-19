@@ -28,6 +28,31 @@ set_clock_groups -asynchronous \
   -group { pll_hdmi1|altpll_component|auto_generated|pll1|clk[0] \
            pll_hdmi1|altpll_component|auto_generated|pll1|clk[1] } 
 			  			 
+# ---------------------------------------------------------------------------
+# Atari RAM: external async SRAM2 (IS61WV-10, 10ns), driven by sram.vhdl on CLK.
+# The SRAM has no clock, so these are budgets relative to the core clock edge
+# that launches each access, not a model of the part:
+#   outputs: every SRAM2 output must be settled at the pin within
+#            period - 6.0ns (~11.6ns) of the launching CLK edge.
+#   inputs : read data is valid at the pin no later than 11.0ns after the
+#            CLK edge that drops OE (OE tco ~5 + tDOE 4.5 + board), and the
+#            core must still capture it by the next edge.
+#   skew   : address, byte lanes, WE and OE must reach the pins within 2ns of
+#            each other, because the SRAM's address setup/hold to WE is 0ns.
+#            While sram.vhdl drives SRAM2_A/LB/UB combinationally from the mmu
+#            this is expected to fail; that failure is the write race.
+# SRAM2_A[19:18] and SRAM2_CE_N are tied constant and have no timing paths.
+# ---------------------------------------------------------------------------
+set sram_clk [get_clocks {pll_atari1|altpll_component|auto_generated|pll1|clk[1]}]
+set sram_out [get_ports {SRAM2_A[*] SRAM2_D[*] SRAM2_W_N SRAM2_OE_N SRAM2_LB_N SRAM2_UB_N}]
+set sram_ctl [get_ports {SRAM2_A[*] SRAM2_W_N SRAM2_OE_N SRAM2_LB_N SRAM2_UB_N}]
+
+set_output_delay -clock $sram_clk -max  6.0 $sram_out
+set_output_delay -clock $sram_clk -min -1.0 $sram_out
+set_input_delay  -clock $sram_clk -max 11.0 [get_ports {SRAM2_D[*]}]
+set_input_delay  -clock $sram_clk -min  1.5 [get_ports {SRAM2_D[*]}]
+set_max_skew -to $sram_ctl 2.0
+
 # Waive port rate check on DAC outputs.
 # Slow/100C model is overly pessimistic for 5-40C operating range.
 # THS7316 36MHz reconstruction filter absorbs any marginal edge timing.
