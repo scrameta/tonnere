@@ -7,6 +7,7 @@
 ---------------------------------------------------------------------------
 LIBRARY ieee;
 USE ieee.std_logic_1164.all;
+USE ieee.numeric_std.all;
 
 ENTITY sram IS
 PORT 
@@ -16,6 +17,7 @@ PORT
 	WREN : IN STD_LOGIC;
 	
 	clk : in std_logic;
+	clk_fast : in std_logic; -- 4 x clk, same PLL, phase aligned (write strobe placement)
 	reset_n : in std_logic;
 	
 	request : in std_logic;
@@ -42,77 +44,136 @@ END sram;
 
 -- TODO, implement 32-bit accesses in two cycles
 
--- first cycle, capture inputs
--- second cycle, sram access
-ARCHITECTURE slow OF sram IS
-	signal oe_n_next : std_logic;
-	signal oe_n_reg : std_logic;
-	
-	signal we_n_next : std_logic;
-	signal we_n_reg : std_logic;	
-	
-	signal data_next : std_logic_vector(15 downto 0);
-	signal data_reg : std_logic_vector(15 downto 0);
-	
-	signal request_next : std_logic;
+-- Timing (T = one clk cycle, ~17.6ns; clk_fast = 4 x clk from the same PLL, phase aligned):
+--
+--   E0                 E0+T/4             E0+3T/4             E1
+--   | request captured  |                  |                   |  complete
+--   | address/data/LB/UB registered        |                   |
+--   |                   WE_N low --------->| WE_N high         |
+--   |                   DQ driven ---------------------------->| DQ released
+--
+-- Reads are unchanged: the SRAM sees the core's address combinationally, so a
+-- read has the request cycle plus the access cycle to settle (tAA 10ns).
+--
+-- Writes no longer use the combinational address. The core's address can
+-- glitch for most of a cycle after E0 while the mmu changes state, and it moves
+-- to the next request at E1. The SRAM's address setup/hold to WE are 0ns, so
+-- during a write the pins take a registered copy of address and byte lanes, and
+-- WE is only low for the middle half of the cycle (8.8ns, tPWE is 8ns for -10):
+--   address/LB/UB setup to WE fall  ~ T/4 (4.4ns)
+--   data setup to WE rise           ~ 3T/4 (13ns, tSD 6ns)
+--   data/address hold after WE rise ~ T/4 (4.4ns)
+-- WE_N, OE_N, DQ out and DQ output enable all come straight from registers so
+-- they pack into the IOEs (FAST_OUTPUT_REGISTER / FAST_OUTPUT_ENABLE_REGISTER).
+ARCHITECTURE registered_write OF sram IS
+	-- clk domain
 	signal request_reg : std_logic;
-	
+	signal write_reg : std_logic;
+	signal oe_n_reg : std_logic;
+	signal data_reg : std_logic_vector(15 downto 0);
+	signal wr_addr_reg : std_logic_vector(17 downto 0);
+	signal wr_lb_n_reg : std_logic;
+	signal wr_ub_n_reg : std_logic;
+	signal toggle_reg : std_logic;
+
+	-- write_reg and oe_n_reg are equal; keep write_reg so the SDC can name it
+	-- and oe_n_reg stays free to pack into the OE_N IOE.
+	attribute preserve : boolean;
+	attribute preserve of write_reg : signal is true;
+
+	signal lb_n : std_logic;
+	signal ub_n : std_logic;
+
+	-- clk_fast domain
+	signal toggle_fast_reg : std_logic;
+	signal first_quarter : std_logic; -- this clk_fast edge is E+T/4
+	signal phase_reg : unsigned(1 downto 0);
+	signal we_n_fast_reg : std_logic;
+	signal dq_oe_fast_reg : std_logic;
+
 	signal low_byte : std_logic_vector(7 downto 0);
 BEGIN
-	-- registers
+	lb_n <= not(width_16bit) and address(0);
+	ub_n <= not(width_16bit) and not(address(0));
+
+	-- clk domain: capture the request
 	process(clk,reset_n)
 	begin
 		if (reset_n = '0') then
-			oe_n_reg <= '1';
-			we_n_reg <= '1';
-			data_reg <= (others=>'0');
 			request_reg <= '0';
+			write_reg <= '0';
+			oe_n_reg <= '1';
+			data_reg <= (others=>'0');
+			wr_addr_reg <= (others=>'0');
+			wr_lb_n_reg <= '1';
+			wr_ub_n_reg <= '1';
+			toggle_reg <= '0';
 		elsif (clk'event and clk='1') then
-			oe_n_reg <= oe_n_next;
-			we_n_reg <= we_n_next;
-			data_reg <= data_next;
-			request_reg <= request_next;
+			toggle_reg <= not(toggle_reg);
+
+			request_reg <= request;
+			write_reg <= request and wren;
+			oe_n_reg <= request and wren;
+
+			if (request = '1') then
+				wr_addr_reg <= address(18 downto 1);
+				wr_lb_n_reg <= lb_n;
+				wr_ub_n_reg <= ub_n;
+				if (width_16bit = '1') then
+					data_reg <= din;
+				else
+					data_reg <= din(7 downto 0)&din(7 downto 0);
+				end if;
+			end if;
 		end if;
 	end process;
 
-	-- next state
-	process(din,wren,request,request_reg,width_16bit)
-	begin		
-		data_next <= din;
-		request_next <= '0';
-		
-		oe_n_next <= '0';
-		we_n_next <= '1';
-		
-		if (width_16bit = '0') then
-			data_next <= din(7 downto 0)&din(7 downto 0);
-		end if;
-		
-		if (request = '1') then
-			-- on second cycle do write - address/data stable by now guaranteed (normal timequest...)
-			oe_n_next <= wren;
-			we_n_next <= not(wren);		
-			request_next <= '1';
+	-- clk_fast domain: place WE and the DQ drive inside the clk cycle.
+	-- toggle_reg flips on every clk edge; the first clk_fast edge to see the new
+	-- value is E+T/4. phase_reg counts the clk_fast edges after that one.
+	first_quarter <= toggle_reg xor toggle_fast_reg;
+
+	process(clk_fast,reset_n)
+	begin
+		if (reset_n = '0') then
+			toggle_fast_reg <= '0';
+			phase_reg <= (others=>'0');
+			we_n_fast_reg <= '1';
+			dq_oe_fast_reg <= '0';
+		elsif (clk_fast'event and clk_fast='1') then
+			toggle_fast_reg <= toggle_reg;
+
+			if (first_quarter = '1') then
+				phase_reg <= "01";
+			else
+				phase_reg <= phase_reg + 1;
+			end if;
+
+			if (first_quarter = '1') then        -- E+T/4
+				we_n_fast_reg <= not(write_reg);
+				dq_oe_fast_reg <= write_reg;
+			elsif (phase_reg = "10") then        -- E+3T/4
+				we_n_fast_reg <= '1';
+			elsif (phase_reg = "11") then        -- next E
+				dq_oe_fast_reg <= '0';
+			end if;
 		end if;
 	end process;
-	
-	LOW_BYTE <= SRAM_DQ(7 downto 0) when address(0)='0' else SRAM_DQ(15 downto 8);
-	
+
 	-- output
-	SRAM_ADDR <= address(18 downto 1);
+	SRAM_ADDR <= wr_addr_reg when write_reg = '1' else address(18 downto 1);
+	SRAM_LB_N <= wr_lb_n_reg when write_reg = '1' else lb_n;
+	SRAM_UB_N <= wr_ub_n_reg when write_reg = '1' else ub_n;
 	SRAM_CE_N <= '0';
 	SRAM_OE_N <= oe_n_reg;
-	SRAM_WE_N <= we_n_reg;
-	SRAM_LB_N <= not(width_16bit) and address(0);
-	SRAM_UB_N <= not(width_16bit) and NOT(address(0));
-	SRAM_DQ <= data_reg when we_n_reg = '0' else (others=>'Z');
+	SRAM_WE_N <= we_n_fast_reg;
+	SRAM_DQ <= data_reg when dq_oe_fast_reg = '1' else (others=>'Z');
 
+	LOW_BYTE <= SRAM_DQ(7 downto 0) when address(0)='0' else SRAM_DQ(15 downto 8);
 	DOUT <= SRAM_DQ(15 downto 8)&LOW_BYTE;
-			
-	complete <= request_reg;		
-		
-	--GPIO <= (others=>'0');
-END slow;
+
+	complete <= request_reg;
+END registered_write;
 
 --ARCHITECTURE fast OF sram IS
 --	signal we_n : std_logic;

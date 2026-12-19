@@ -33,16 +33,12 @@ set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_B*
 set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_B*
 
 # Atari RAM: external async SRAM2 (sram.vhdl).
-# These only pack into the IOE where the pin is driven straight from a register:
-#   SRAM2_W_N / SRAM2_OE_N  <- we_n_reg / oe_n_reg       : packs
-#   SRAM2_D output / OE     <- data_reg / we_n_reg       : packs (OE reg may be duplicated per pin)
-#   SRAM2_A / LB_N / UB_N   <- combinational from mmu    : ignored (Quartus warns) until sram.vhdl registers them
-# No FAST_INPUT_REGISTER on SRAM2_D: read data feeds the core combinationally, so there is no register to pack.
+# WE_N, OE_N, DQ out and DQ output enable come straight from registers and pack into the IOEs,
+# which fixes their clock-to-pin time; sram.vhdl relies on that for the write strobe timing.
+# SRAM2_A / LB_N / UB_N go through a read/write mux, so they cannot pack (see tonnere.sdc).
+# No FAST_INPUT_REGISTER on SRAM2_D: read data feeds the core combinationally.
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_W_N
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_OE_N
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_LB_N
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_UB_N
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_A[*]
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_D[*]
 set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to SRAM2_D[*]
 
