@@ -1,0 +1,1 @@
+./tools/make_profiles_image.py --config tools/profiles.json --roms-dir /path/to/parent_of_roms -o PROFILES.BIN

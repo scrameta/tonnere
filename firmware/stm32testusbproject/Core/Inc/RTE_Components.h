@@ -25,6 +25,8 @@
 /* STMicroelectronics.X-CUBE-AZRTOS-F4.1.1.0 */
 #define USBXHOST_ENABLED
 #define UX_HOST_CONTROLLERS_ENABLED
+#define FILEX_ENABLED
+#define FX_SD_INTERFACE
 #define THREADX_ENABLED
 
 #endif /* __RTE_COMPONENTS_H__ */

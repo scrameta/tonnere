@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+PACK="${1:-./PROFILES.BIN}"
+# STM32F407ZET6 (512 KB) Sectors 6..7: 0x08040000..0x0807FFFF (256 KB).
+# Do NOT pass :leave with 0x08040000 — STM32 DFU jumps to the -s address on
+# :leave, which would try to boot Profile 1 data instead of 0x08000000.
+dfu-util -a 0 -s 0x08040000 -D "$PACK"
+echo "Flashed $PACK (256 KB) to 0x08040000 (Sectors 6-7). Reset or power-cycle to boot."
