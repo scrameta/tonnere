@@ -1,48 +1,10 @@
-# -------------------------------------------------------------------------- #
-#
-# Copyright (C) 2025  Altera Corporation. All rights reserved.
-# Your use of Altera Corporation's design tools, logic functions 
-# and other software and tools, and any partner logic 
-# functions, and any output files from any of the foregoing 
-# (including device programming or simulation files), and any 
-# associated documentation or information are expressly subject 
-# to the terms and conditions of the Altera Program License 
-# Subscription Agreement, the Altera Quartus Prime License Agreement,
-# the Altera IP License Agreement, or other applicable license
-# agreement, including, without limitation, that your use is for
-# the sole purpose of programming logic devices manufactured by
-# Altera and sold by Altera or its authorized distributors.  Please
-# refer to the Altera Software License Subscription Agreements 
-# on the Quartus Prime software download page.
-#
-# -------------------------------------------------------------------------- #
-#
-# Quartus Prime
-# Version 25.1std.0 Build 1129 10/21/2025 SC Lite Edition
-# Date created = 21:11:06  March 29, 2026
-#
-# -------------------------------------------------------------------------- #
-#
-# Notes:
-#
-# 1) The default values for assignments are stored in the file:
-#		tonnere_assignment_defaults.qdf
-#    If this file doesn't exist, see file:
-#		assignment_defaults.qdf
-#
-# 2) Intel recommends that you do not modify this file. This
-#    file is updated automatically by the Quartus Prime software
-#    and any changes you make may be lost or overwritten.
-#
-# -------------------------------------------------------------------------- #
-
+# Settings shared by every board revision of the tonnere project.
+# Sourced from tonnere_051.qsf and tonnere_061.qsf. Put board-independent
+# assignments here; pin locations live in pins_0.51.tcl / pins_0.61.tcl.
 
 set_global_assignment -name FAMILY "Cyclone 10 LP"
 set_global_assignment -name DEVICE 10CL040YF484I7G
 set_global_assignment -name TOP_LEVEL_ENTITY tonnere
-set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1STD.0
-set_global_assignment -name PROJECT_CREATION_TIME_DATE "21:11:06  MARCH 29, 2026"
-set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
 set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
@@ -58,314 +20,17 @@ set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_signal_integrity
 set_global_assignment -name EDA_GENERATE_FUNCTIONAL_NETLIST OFF -section_id eda_board_design_boundary_scan
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 4
-set_location_assignment PIN_A3 -to FPGA_IRQ
-set_location_assignment PIN_A4 -to FPGA_GPIO[4]
-set_location_assignment PIN_A5 -to FSMC_A[8]
-set_location_assignment PIN_A6 -to FSMC_A[11]
-set_location_assignment PIN_A7 -to FSMC_D[6]
-set_location_assignment PIN_A8 -to FSMC_D[9]
-set_location_assignment PIN_A9 -to FSMC_D[12]
-set_location_assignment PIN_A10 -to FSMC_D[15]
-set_location_assignment PIN_A12 -to CLK27_A12
-set_location_assignment PIN_A13 -to FSMC_A[12]
-set_location_assignment PIN_A14 -to FSMC_A[15]
-set_location_assignment PIN_A15 -to PBI_A[3]
-set_location_assignment PIN_A16 -to PBI_A[9]
-set_location_assignment PIN_A17 -to PBI_A[13]
-set_location_assignment PIN_A18 -to PBI_D[0]
-set_location_assignment PIN_A19 -to PBI_D[3]
-set_location_assignment PIN_A20 -to PBI_D[6]
-#set_location_assignment PIN_B3 -to FPGA_GPIO[1]
-set_location_assignment PIN_B3 -to VDAC_RL
-#set_location_assignment PIN_B4 -to FPGA_GPIO[3]
-set_location_assignment PIN_B4 -to VDAC_BL
-set_location_assignment PIN_B5 -to FSMC_A[7]
-set_location_assignment PIN_B6 -to FSMC_A[10]
-set_location_assignment PIN_B7 -to FSMC_D[5]
-set_location_assignment PIN_B8 -to FSMC_D[8]
-set_location_assignment PIN_B9 -to FSMC_D[11]
-set_location_assignment PIN_B10 -to FSMC_D[14]
-set_location_assignment PIN_B13 -to FSMC_A[13]
-set_location_assignment PIN_B14 -to FSMC_A[14]
-set_location_assignment PIN_B15 -to PBI_A[1]
-set_location_assignment PIN_B16 -to PBI_A[10]
-set_location_assignment PIN_B17 -to PBI_A[14]
-set_location_assignment PIN_B18 -to PBI_D[1]
-set_location_assignment PIN_B19 -to PBI_D[4]
-set_location_assignment PIN_B20 -to PBI_D[7]
-set_location_assignment PIN_B21 -to PBI_PHI2
-set_location_assignment PIN_B22 -to PBI_EXTSEL
-#set_location_assignment PIN_C3 -to FPGA_GPIO[0]
-set_location_assignment PIN_C3 -to VDAC_GH
-#set_location_assignment PIN_C4 -to FPGA_GPIO[2]
-set_location_assignment PIN_C4 -to VDAC_GL
-set_location_assignment PIN_C6 -to FSMC_A[9]
-set_location_assignment PIN_C7 -to FSMC_D[4]
-set_location_assignment PIN_C8 -to FSMC_D[7]
-set_location_assignment PIN_C10 -to FSMC_D[13]
-set_location_assignment PIN_C13 -to FSMC_D[1]
-set_location_assignment PIN_C15 -to PBI_A[0]
-set_location_assignment PIN_C17 -to PBI_A[15]
-set_location_assignment PIN_C19 -to PBI_D[5]
-set_location_assignment PIN_C20 -to PBI_HALT
-set_location_assignment PIN_C21 -to PBI_MPD
-set_location_assignment PIN_C22 -to PBI_EXTENB
-#set_location_assignment PIN_D1 -to SPI_MOSI - for spi flash only
-set_location_assignment PIN_D2 -to FPGAAUD_BCK
-set_location_assignment PIN_D6 -to FSMC_A[4]
-set_location_assignment PIN_D7 -to FSMC_A[1]
-set_location_assignment PIN_D10 -to FSMC_NBL[0]
-set_location_assignment PIN_D13 -to FSMC_NWE
-set_location_assignment PIN_D15 -to PBI_A[4]
-set_location_assignment PIN_D17 -to PBI_A[12]
-set_location_assignment PIN_D19 -to PBI_D[2]
-set_location_assignment PIN_D20 -to PBI_CAS
-set_location_assignment PIN_D21 -to PBI_RD[4]
-set_location_assignment PIN_D22 -to PBI_S4_N
-set_location_assignment PIN_E1 -to VDAC_RH
-#set_location_assignment PIN_E2 -to SPI_CS[2] - for spi flash only
-set_location_assignment PIN_E5 -to FSMC_A[6]
-set_location_assignment PIN_E6 -to FSMC_A[5]
-set_location_assignment PIN_E7 -to FSMC_A[2]
-set_location_assignment PIN_E9 -to FSMC_D[10]
-set_location_assignment PIN_E10 -to FSMC_NBL[1]
-set_location_assignment PIN_E11 -to FSMC_A[18]
-set_location_assignment PIN_E12 -to FSMC_D[0]
-set_location_assignment PIN_E13 -to FSMC_NOE
-set_location_assignment PIN_E14 -to FSMC_D[2]
-set_location_assignment PIN_E15 -to PBI_A[5]
-set_location_assignment PIN_E16 -to PBI_A[7]
-set_location_assignment PIN_E21 -to PBI_RDY
-set_location_assignment PIN_E22 -to SIO_DATA_IN
-set_location_assignment PIN_F7 -to FSMC_A[3]
-set_location_assignment PIN_F8 -to FSMC_A[22]
-set_location_assignment PIN_F9 -to FSMC_A[20]
-set_location_assignment PIN_F10 -to FSMC_A[19]
-set_location_assignment PIN_F11 -to FSMC_A[17]
-set_location_assignment PIN_F13 -to FSMC_NWAIT
-set_location_assignment PIN_F14 -to FSMC_D[3]
-set_location_assignment PIN_F15 -to PBI_A[8]
-set_location_assignment PIN_F16 -to PBI_A[6]
-set_location_assignment PIN_F17 -to PBI_RW_N
-set_location_assignment PIN_F19 -to PBI_IRQ
-set_location_assignment PIN_F20 -to SIO_COMMAND
-set_location_assignment PIN_F21 -to SIO_CLOCK_IN
-set_location_assignment PIN_F22 -to SIO_CLOCK_OUT
-#set_location_assignment PIN_G2 -to VDAC_G
-set_location_assignment PIN_G5 -to FPGAAUD_LR
-set_location_assignment PIN_G8 -to FSMC_A[0]
-set_location_assignment PIN_G9 -to FSMC_A[21]
-set_location_assignment PIN_G11 -to FSMC_A[16]
-set_location_assignment PIN_G16 -to PBI_A[11]
-set_location_assignment PIN_G17 -to PBI_RST
-set_location_assignment PIN_G18 -to PBI_D1XX
-set_location_assignment PIN_G21 -to PLL2[0]
-set_location_assignment PIN_G22 -to PLL2[1]
-set_location_assignment PIN_H11 -to FSMC_NE[1]
-set_location_assignment PIN_H14 -to PBI_A[2]
-set_location_assignment PIN_H16 -to PBI_RD[5]
-set_location_assignment PIN_H17 -to PBI_REF
-set_location_assignment PIN_H18 -to PBI_RAS
-set_location_assignment PIN_H19 -to PBI_CCTL
-set_location_assignment PIN_H20 -to SIO_MOTOR
-set_location_assignment PIN_H21 -to ESP_CS
-set_location_assignment PIN_H22 -to ESP_MISO
-set_location_assignment PIN_J3 -to VDAC_BH
-set_location_assignment PIN_J4 -to FPGAAUD_DATA
-set_location_assignment PIN_J17 -to PBI_S5_N
-set_location_assignment PIN_J18 -to ESP_SCK
-set_location_assignment PIN_J21 -to ESP_MOSI
-set_location_assignment PIN_J22 -to SIO_INTERRUPT
-#set_location_assignment PIN_K1 -to SPI_MISO  - for spi flash only
-#set_location_assignment PIN_K2 -to SPI_SCK  - for spi flash only
-#set_location_assignment PIN_K5 -to FPGA_CONFIG_N
-#set_location_assignment PIN_K6 -to FPGA_STATUS_N
-set_location_assignment PIN_K17 -to SIO_PROCEED
-set_location_assignment PIN_K18 -to SIO_DATA_OUT
-set_location_assignment PIN_K19 -to SDRAM1_DQ[15]
-set_location_assignment PIN_K21 -to SDRAM1_DQ[13]
-set_location_assignment PIN_K22 -to SDRAM1_DQ[14]
-set_location_assignment PIN_L6 -to JOY2_TRIG[2]
-set_location_assignment PIN_L7 -to JOY2_DIR[12]
-#set_location_assignment PIN_L18 -to FPGA_PS_N
-set_location_assignment PIN_L21 -to SDRAM1_DQ[12]
-set_location_assignment PIN_L22 -to SDRAM1_DQ[11]
-set_location_assignment PIN_M1 -to JOY2_DIR[13]
-set_location_assignment PIN_M2 -to JOY2_DIR[14]
-set_location_assignment PIN_M3 -to JOY2_DIR[15]
-set_location_assignment PIN_M4 -to JOY2_DIR[10]
-set_location_assignment PIN_M5 -to JOY2_DIR[9]
-set_location_assignment PIN_M6 -to JOY_TRIG[1]
-set_location_assignment PIN_M7 -to JOY2_DIR[11]
-set_location_assignment PIN_M8 -to JOY2_TRIG[3]
-#set_location_assignment PIN_M18 -to FPGA_CONF_DONE
-set_location_assignment PIN_M19 -to SDRAM1_UDQM
-set_location_assignment PIN_M20 -to SDRAM1_DQ[10]
-set_location_assignment PIN_M21 -to SDRAM1_DQ[9]
-set_location_assignment PIN_M22 -to SDRAM1_DQ[8]
-set_location_assignment PIN_N1 -to JOY_DIR[6]
-set_location_assignment PIN_N2 -to JOY_DIR[4]
-set_location_assignment PIN_N5 -to JOY2_DIR[8]
-set_location_assignment PIN_N6 -to JOY_TRIG[0]
-set_location_assignment PIN_N8 -to JOY_DIR[5]
-set_location_assignment PIN_N16 -to SDRAM1_A[9]
-set_location_assignment PIN_N17 -to SDRAM1_A[11]
-set_location_assignment PIN_N18 -to SDRAM1_CKE
-set_location_assignment PIN_N19 -to SDRAM1_A[12]
-set_location_assignment PIN_N20 -to SDRAM1_DQ[0]
-set_location_assignment PIN_N21 -to SDRAM1_DQ[1]
-set_location_assignment PIN_N22 -to SDRAM1_DQ[2]
-set_location_assignment PIN_P1 -to JOY_DIR[1]
-set_location_assignment PIN_P2 -to JOY_DIR[2]
-set_location_assignment PIN_P3 -to JOY_DIR[0]
-set_location_assignment PIN_P4 -to JOY_DIR[3]
-set_location_assignment PIN_P7 -to JOY_DIR[7]
-set_location_assignment PIN_P17 -to SDRAM1_A[8]
-set_location_assignment PIN_P20 -to SDRAM1_DQ[3]
-set_location_assignment PIN_P21 -to SDRAM1_DQ[4]
-set_location_assignment PIN_P22 -to SDRAM1_DQ[5]
-set_location_assignment PIN_R1 -to VDAC_VSYNC
-set_location_assignment PIN_R2 -to VDAC_HSYNC
-set_location_assignment PIN_R5 -to CONSOL_SELECT
-set_location_assignment PIN_R6 -to CONSOL_OPTION
-set_location_assignment PIN_R7 -to CONSOL_RESET
-set_location_assignment PIN_R15 -to SRAM2_A[16]
-set_location_assignment PIN_R16 -to SDRAM1_CLK
-set_location_assignment PIN_R17 -to SDRAM1_A[7]
-set_location_assignment PIN_R18 -to SDRAM1_A[5]
-set_location_assignment PIN_R19 -to SDRAM1_A[6]
-set_location_assignment PIN_R20 -to SDRAM1_DQ[6]
-set_location_assignment PIN_R21 -to SDRAM1_DQ[7]
-set_location_assignment PIN_R22 -to SDRAM1_LDQM
-set_location_assignment PIN_T1 -to PLL1[0]
-set_location_assignment PIN_T2 -to PLL1[1]
-set_location_assignment PIN_T3 -to CONSOL_START
-set_location_assignment PIN_T4 -to SRAM1_OE_N
-set_location_assignment PIN_T5 -to SRAM1_A[0]
-set_location_assignment PIN_T7 -to SRAM1_D[1]
-set_location_assignment PIN_T8 -to SRAM1_W_N
-set_location_assignment PIN_T9 -to SRAM1_A[6]
-set_location_assignment PIN_T11 -to SRAM1_A[14]
-set_location_assignment PIN_T12 -to SRAM2_LB_N
-set_location_assignment PIN_T14 -to SRAM2_D[0]
-set_location_assignment PIN_T15 -to SRAM2_D[3]
-set_location_assignment PIN_T16 -to SRAM2_A[15]
-set_location_assignment PIN_T17 -to SDRAM1_A[4]
-set_location_assignment PIN_T18 -to SDRAM1_WE_N
-set_location_assignment PIN_T21 -to PLL2[2]
-set_location_assignment PIN_U7 -to SRAM1_D[3]
-set_location_assignment PIN_U8 -to SRAM1_D[9]
-set_location_assignment PIN_U9 -to SRAM1_A[17]
-set_location_assignment PIN_U10 -to SRAM1_A[7]
-set_location_assignment PIN_U11 -to SRAM1_D[14]
-set_location_assignment PIN_U12 -to SRAM2_A[5]
-set_location_assignment PIN_U13 -to SRAM2_A[6]
-set_location_assignment PIN_U14 -to SRAM2_D[1]
-set_location_assignment PIN_U15 -to SRAM2_A[17]
-set_location_assignment PIN_U16 -to SRAM2_A[14]
-#set_location_assignment PIN_U17 -to SRAM2_A[20]
-set_location_assignment PIN_U17 -to SRAM2_D[10]
-set_location_assignment PIN_U19 -to SDRAM1_CAS_N
-set_location_assignment PIN_U20 -to SDRAM1_RAS_N
-set_location_assignment PIN_U21 -to SDRAM1_BA[0]
-set_location_assignment PIN_U22 -to SDRAM1_CS_N
-set_location_assignment PIN_V1 -to HDMI_D0N
-set_location_assignment PIN_V2 -to HDMI_D0P
-set_location_assignment PIN_V3 -to SRAM1_D[11]
-set_location_assignment PIN_V4 -to SRAM1_A[4]
-set_location_assignment PIN_V5 -to SRAM1_UB_N
-set_location_assignment PIN_V6 -to SRAM1_D[2]
-set_location_assignment PIN_V7 -to SRAM1_LB_N
-set_location_assignment PIN_V8 -to SRAM1_D[10]
-set_location_assignment PIN_V9 -to SRAM1_A[12]
-set_location_assignment PIN_V10 -to SRAM1_A[16]
-set_location_assignment PIN_V11 -to SRAM1_D[12]
-set_location_assignment PIN_V12 -to SRAM2_D[11]
-set_location_assignment PIN_V13 -to SRAM2_A[0]
-set_location_assignment PIN_V14 -to SRAM2_D[2]
-set_location_assignment PIN_V15 -to SRAM2_A[7]
-set_location_assignment PIN_V16 -to SRAM2_D[5]
-set_location_assignment PIN_V21 -to SDRAM1_BA[1]
-set_location_assignment PIN_V22 -to SDRAM1_A[10]
-set_location_assignment PIN_W1 -to HDMI_D1N
-set_location_assignment PIN_W2 -to HDMI_D1P
-set_location_assignment PIN_W6 -to SRAM1_CE_N
-set_location_assignment PIN_W7 -to SRAM1_D[8]
-set_location_assignment PIN_W8 -to SRAM1_A[5]
-set_location_assignment PIN_W10 -to SRAM1_A[15]
-set_location_assignment PIN_W13 -to SRAM2_CE_N
-set_location_assignment PIN_W14 -to SRAM2_A[3]
-set_location_assignment PIN_W15 -to SRAM2_A[2]
-set_location_assignment PIN_W17 -to SRAM2_A[11]
-set_location_assignment PIN_W19 -to SDRAM1_A[3]
-set_location_assignment PIN_W20 -to SDRAM1_A[0]
-set_location_assignment PIN_W21 -to SDRAM1_A[1]
-set_location_assignment PIN_W22 -to SDRAM1_A[2]
-set_location_assignment PIN_Y1 -to HDMI_D2N
-set_location_assignment PIN_Y2 -to HDMI_D2P
-set_location_assignment PIN_Y3 -to SRAM1_A[3]
-set_location_assignment PIN_Y4 -to SRAM1_A[1]
-set_location_assignment PIN_Y6 -to SRAM1_D[5]
-set_location_assignment PIN_Y7 -to SRAM1_D[7]
-set_location_assignment PIN_Y8 -to SRAM1_A[10]
-set_location_assignment PIN_Y10 -to SRAM1_A[18]
-set_location_assignment PIN_Y13 -to SRAM2_D[8]
-set_location_assignment PIN_Y17 -to SRAM2_A[13]
-set_location_assignment PIN_Y21 -to SRAM2_A[18]
-set_location_assignment PIN_Y22 -to SRAM2_D[12]
-set_location_assignment PIN_AA3 -to HDMI_CKP
-set_location_assignment PIN_AA4 -to SRAM1_A[2]
-set_location_assignment PIN_AA5 -to SRAM1_D[4]
-set_location_assignment PIN_AA7 -to SRAM2_D[9]
-set_location_assignment PIN_AA8 -to SRAM1_A[13]
-set_location_assignment PIN_AA9 -to SRAM1_A[8]
-set_location_assignment PIN_AA10 -to SRAM1_D[15]
-#set_location_assignment PIN_AA12 -to SRAM2_D[9]
-set_location_assignment PIN_AA13 -to SRAM2_OE_N
-set_location_assignment PIN_AA14 -to SRAM2_A[1]
-set_location_assignment PIN_AA15 -to SRAM2_D[4]
-set_location_assignment PIN_AA16 -to SRAM2_D[7]
-set_location_assignment PIN_AA18 -to SRAM2_A[10]
-set_location_assignment PIN_AA19 -to SRAM2_A[9]
-set_location_assignment PIN_AA20 -to SRAM2_A[8]
-set_location_assignment PIN_AA21 -to SRAM2_D[13]
-set_location_assignment PIN_AA22 -to SRAM2_D[14]
-set_location_assignment PIN_AB3 -to HDMI_CKN
-set_location_assignment PIN_AB4 -to SRAM1_D[0]
-set_location_assignment PIN_AB5 -to SRAM1_D[6]
-set_location_assignment PIN_AB7 -to SRAM1_A[11]
-set_location_assignment PIN_AB8 -to SRAM1_A[9]
-set_location_assignment PIN_AB9 -to SRAM1_A[19]
-set_location_assignment PIN_AB10 -to SRAM1_D[13]
-set_location_assignment PIN_AB11 -to PLL1[2]
-#set_location_assignment PIN_AB12 -to SRAM2_D[10]
-set_location_assignment PIN_AB13 -to SRAM2_UB_N
-set_location_assignment PIN_AB14 -to SRAM2_A[4]
-set_location_assignment PIN_AB15 -to SRAM2_D[6]
-set_location_assignment PIN_AB16 -to SRAM2_W_N
-set_location_assignment PIN_AB18 -to SRAM2_A[12]
-set_location_assignment PIN_AB19 -to SRAM2_A[19]
-set_location_assignment PIN_AB20 -to SRAM2_D[15]
 
-set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_RH
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_RH
-set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_RH
-set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_GH
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_GH
-set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_GH
-set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_BH
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_BH
-set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_BH
-
-set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_RL
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_RL
-set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_RL
-set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_GL
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_GL
-set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_GL
-set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_BL
-set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_BL
-set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_BL
+# Video DAC data pins (0.61: VDAC_x[5:1] R-2R, VDAC_x[0] sigma-delta; 0.51 uses [5:4]).
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_R*
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_R*
+set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_R*
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_G*
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_G*
+set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_G*
+set_instance_assignment -name CURRENT_STRENGTH_NEW "MAXIMUM CURRENT" -to VDAC_B*
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to VDAC_B*
+set_instance_assignment -name SLOW_SLEW_RATE OFF -to VDAC_B*
 
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2P
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2N
@@ -422,27 +87,10 @@ set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -
 
 set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
 
-
-
-
-
-
-
 set_global_assignment -name ENABLE_SIGNALTAP ON
 set_global_assignment -name USE_SIGNALTAP_FILE video.stp
 
-
-
 set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to SIO_MOTOR
-
-
-
-
-
-
-
-
-
 
 set_global_assignment -name VHDL_FILE sram.vhdl
 set_global_assignment -name QIP_FILE components/fifo_cyclone10LP/fifo_transmit.qip
@@ -533,6 +181,8 @@ set_global_assignment -name VHDL_FILE i2smaster.vhdl
 set_global_assignment -name VHDL_FILE ddr_pattern_gen.vhd
 set_global_assignment -name VHDL_FILE fsmc_adaptor.vhdl
 set_global_assignment -name VHDL_FILE sdm_dac_video.vhd
+set_global_assignment -name VHDL_FILE vdac_r2r_sdm.vhd
+set_global_assignment -name SDC_FILE tonnere.sdc
 set_global_assignment -name VHDL_FILE tonnere.vhdl
 set_global_assignment -name QIP_FILE pll_video.qip
 set_global_assignment -name QIP_FILE pll_vdac.qip
