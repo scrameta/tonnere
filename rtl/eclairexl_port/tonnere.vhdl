@@ -102,7 +102,7 @@ entity tonnere is
     FPGAAUD_BCK     : out   std_logic;                      -- bit clock   -> U17.BCK
     FPGAAUD_LR      : out   std_logic;                      -- L/R clock   -> U17.LRCK
     FPGAAUD_DATA    : out   std_logic;                      -- serial data -> U17.DIN
-    FPGAAUD_SPDIF   : out   std_logic;                      -- 0.61: Toslink TX U1 (H7). Not driven yet.
+    FPGAAUD_SPDIF   : out   std_logic;                      -- 0.61: Toslink TX U1 (H7). Tri-stated on 0.51.
 
     ---------------------------------------------------------------------------
     -- Video DAC  (via series resistors into THS7316 video buffer U21)
@@ -708,9 +708,7 @@ begin
   -- FPGA GPIO: only one usable pin on Tonnere; gpio_debug dropped.
   FPGA_GPIO <= (others=>'Z');           -- TODO(tonnere): expose debug if wanted
 
-  -- S/PDIF: no encoder yet. Kept tri-stated: on the first 0.61 boards the
-  -- Toslink TX (U1) has its supply and data pins swapped, so this ball is
-  -- wired to the LED supply input until the board is reworked.
+  -- S/PDIF: see gen_spdif_051/gen_spdif_061 at the end of the file.
   ESP_MISO  <= 'Z';                      -- TODO(tonnere): ESP32 SPI slave
 
   -- Second SRAM chip and (for now) SRAM1: the ported core uses SDRAM only.
@@ -1482,41 +1480,91 @@ PORTA_gen:
   HDMI_CKP <= DDIO_OUT(1);
   HDMI_CKN <= DDIO_OUT(0);
 
--- Digital audio output
-spdif_on : if enable_spdif=1 generate 
+  ---------------------------------------------------------------------------
+  -- S/PDIF (Toslink TX U1 on ball H7, 0.61 only)
+  ---------------------------------------------------------------------------
+  -- 0.51 has no Toslink: the ball is parked, keep it tri-stated.
+  gen_spdif_051 : if BOARD_REV = 51 generate
+    FPGAAUD_SPDIF <= 'Z';
+  end generate gen_spdif_051;
 
-filter_left : entity work.simple_low_pass_filter
-PORT MAP 
-( 
-	CLK => clk,
-	AUDIO_IN => AUDIO_L_PCM,
-	SAMPLE_IN => enable_179_early,
-	AUDIO_OUT => AUDIO_L_PCM_FILTERED
-);
+  -- 0.61: low pass the 1.79MHz PCM, hand it to the 6.144MHz domain, encode
+  -- as 48kHz S/PDIF.
+  -- NOTE: first 0.61 boards have U1 supply and data pins swapped. Rework the
+  -- board before loading a 0.61 core, or this drives the LED supply input.
+  gen_spdif_061 : if BOARD_REV /= 51 generate
+    signal audio_l_filtered : unsigned(15 downto 0);
+    signal audio_r_filtered : unsigned(15 downto 0);
 
-filter_right : entity work.simple_low_pass_filter
-PORT MAP 
-( 
-	CLK => clk,
-	AUDIO_IN => AUDIO_R_PCM,
-	SAMPLE_IN => enable_179_early,
-	AUDIO_OUT => AUDIO_R_PCM_FILTERED
-);
+    -- clk domain: hold registers + toggle, updated every 16 PCM samples
+    signal spdif_div      : unsigned(3 downto 0) := (others=>'0');
+    signal spdif_hold_l   : std_logic_vector(15 downto 0) := (others=>'0');
+    signal spdif_hold_r   : std_logic_vector(15 downto 0) := (others=>'0');
+    signal spdif_toggle   : std_logic := '0';
 
----- todo: clock domain crossing!
-spdif : entity work.spdif_transmitter
- port map(
-  bit_clock => CLK6_144, -- 128x Fsample (6.144MHz for 48K samplerate)
-  left_in(23) => not(AUDIO_L_PCM_FILTERED(15)),
-  left_in(22 downto 8) => std_logic_vector(AUDIO_L_PCM_FILTERED(14 downto 0)),
-  left_in(7 downto 0) => (others=>'0'),
-  right_in(23) => not(AUDIO_R_PCM_FILTERED(15)),
-  right_in(22 downto 8) => std_logic_vector(AUDIO_R_PCM_FILTERED(14 downto 0)),
-  right_in(7 downto 0) => (others=>'0'),
-  spdif_out => spdif_out
- );
- 
- FPGAAUD_SPDIF <= spdif_out; -- TODO wrong clock domain
-end generate spdif_on;
+    -- CLK6_144 domain
+    signal spdif_toggle_sync : std_logic_vector(2 downto 0) := (others=>'0');
+    signal spdif_l        : std_logic_vector(23 downto 0) := (others=>'0');
+    signal spdif_r        : std_logic_vector(23 downto 0) := (others=>'0');
+    signal spdif_out      : std_logic;
+  begin
+    filter_left : entity work.simple_low_pass_filter_unsigned
+      port map (
+        CLK       => clk,
+        AUDIO_IN  => unsigned(AUDIO_L_PCM),
+        SAMPLE_IN => enable_179_early,
+        AUDIO_OUT => audio_l_filtered
+      );
+
+    filter_right : entity work.simple_low_pass_filter_unsigned
+      port map (
+        CLK       => clk,
+        AUDIO_IN  => unsigned(AUDIO_R_PCM),
+        SAMPLE_IN => enable_179_early,
+        AUDIO_OUT => audio_r_filtered
+      );
+
+    -- Clock domain crossing. The hold registers only change in the same clk
+    -- cycle as the toggle, then stay put for 16 x 1.79MHz (~9us, ~110kHz,
+    -- still above the 48kHz frame rate). The 6.144MHz side syncs the toggle
+    -- through two flops and copies the hold registers on its edge, by which
+    -- time they have been stable for at least two 6.144MHz periods.
+    -- Converts offset binary to two's complement on the way.
+    process(clk)
+    begin
+      if rising_edge(clk) then
+        if enable_179_early = '1' then
+          spdif_div <= spdif_div + 1;
+          if spdif_div = 0 then
+            spdif_hold_l <= not(audio_l_filtered(15)) & std_logic_vector(audio_l_filtered(14 downto 0));
+            spdif_hold_r <= not(audio_r_filtered(15)) & std_logic_vector(audio_r_filtered(14 downto 0));
+            spdif_toggle <= not(spdif_toggle);
+          end if;
+        end if;
+      end if;
+    end process;
+
+    process(CLK6_144)
+    begin
+      if rising_edge(CLK6_144) then
+        spdif_toggle_sync <= spdif_toggle_sync(1 downto 0) & spdif_toggle;
+        if (spdif_toggle_sync(2) xor spdif_toggle_sync(1)) = '1' then
+          spdif_l <= spdif_hold_l & x"00";
+          spdif_r <= spdif_hold_r & x"00";
+        end if;
+      end if;
+    end process;
+
+    spdif : entity work.spdif_transmitter
+      port map (
+        bit_clock => CLK6_144, -- 128x Fsample (6.144MHz for 48K samplerate)
+        left_in   => spdif_l,
+        right_in  => spdif_r,
+        spdif_out => spdif_out
+      );
+
+    -- Already registered in the CLK6_144 domain inside the transmitter.
+    FPGAAUD_SPDIF <= spdif_out;
+  end generate gen_spdif_061;
 
 end vhdl;

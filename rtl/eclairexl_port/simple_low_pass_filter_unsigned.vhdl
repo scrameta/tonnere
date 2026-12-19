@@ -16,7 +16,7 @@ LIBRARY ieee;
 USE ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
-ENTITY simple_low_pass_filter IS
+ENTITY simple_low_pass_filter_unsigned IS
 PORT 
 ( 
 	CLK : IN STD_LOGIC;
@@ -24,9 +24,9 @@ PORT
 	SAMPLE_IN : IN STD_LOGIC; --1.8MHz
 	AUDIO_OUT : OUT unsigned(15 downto 0) --Filtered to remove > 44KHz
 );
-END simple_low_pass_filter;
+END simple_low_pass_filter_unsigned;
 
-ARCHITECTURE vhdl OF simple_low_pass_filter IS
+ARCHITECTURE vhdl OF simple_low_pass_filter_unsigned IS
 	signal accum_next  : std_logic_vector(20 downto 0);
 	signal accum_reg  : std_logic_vector(20 downto 0) := (others=>'0');
 	
