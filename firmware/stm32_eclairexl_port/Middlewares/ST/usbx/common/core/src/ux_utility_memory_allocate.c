@@ -80,6 +80,7 @@ VOID  *_ux_utility_memory_allocate(ULONG memory_alignment, ULONG memory_cache_fl
                                    ULONG memory_size_requested)
 {
 
+UX_INTERRUPT_SAVE_AREA
 UX_MEMORY_BLOCK     *memory_block;
 UX_MEMORY_BLOCK     *new_memory_block;
 UX_MEMORY_BLOCK     *leftover_memory_block;
@@ -90,8 +91,13 @@ UCHAR               *memory_buffer;
 ALIGN_TYPE          int_memory_buffer;
 
 
-    /* Get the mutex as this is a critical section.  */
-    _ux_system_mutex_on(&_ux_system -> ux_system_mutex);
+    /* Tonnere: interrupts off instead of the system mutex. USBX calls this
+       from IRQ context too (HID class allocates a decompressed report in
+       its transfer-complete callback), where tx_mutex_get fails with
+       TX_WAIT_ERROR (the "context=8 code=0x04" errors) and the pool was
+       then walked unprotected. The pool is only touched here and in
+       _ux_utility_memory_free.  */
+    UX_DISABLE
 
 #ifdef UX_ENFORCE_SAFE_ALIGNMENT
 
@@ -235,7 +241,7 @@ ALIGN_TYPE          int_memory_buffer;
     {
 
         /* Release the protection.  */
-        _ux_system_mutex_off(&_ux_system -> ux_system_mutex);
+        UX_RESTORE
 
         /* If trace is enabled, insert this event into the trace buffer.  */
         UX_TRACE_IN_LINE_INSERT(UX_TRACE_ERROR, UX_MEMORY_INSUFFICIENT, memory_size_requested, 0, 0, UX_TRACE_ERRORS, 0, 0)
@@ -394,7 +400,7 @@ ALIGN_TYPE          int_memory_buffer;
 #endif
 
     /* Release the protection.  */
-    _ux_system_mutex_off(&_ux_system -> ux_system_mutex);
+    UX_RESTORE
 
     /* The memory block pointer contains a memory area properly
        aligned.  */

@@ -74,6 +74,7 @@
 VOID  _ux_utility_memory_free(VOID *memory)
 {
 
+UX_INTERRUPT_SAVE_AREA
 UX_MEMORY_BLOCK     *memory_block;
 UX_MEMORY_BLOCK     *next_block;
 ULONG               memory_size_returned;
@@ -83,8 +84,13 @@ UCHAR               *regular_start, *regular_end;
 UCHAR               *cache_safe_start, *cache_safe_end;
 #endif
 
-    /* Get the mutex as this is a critical section.  */
-    _ux_system_mutex_on(&_ux_system -> ux_system_mutex);
+    /* Tonnere: interrupts off instead of the system mutex. USBX calls this
+       from IRQ context too (HID class allocates a decompressed report in
+       its transfer-complete callback), where tx_mutex_get fails with
+       TX_WAIT_ERROR (the "context=8 code=0x04" errors) and the pool was
+       then walked unprotected. The pool is only touched here and in
+       _ux_utility_memory_free.  */
+    UX_DISABLE
 
 #ifdef UX_ENABLE_MEMORY_POOL_SANITY_CHECK
 
@@ -101,7 +107,7 @@ UCHAR               *cache_safe_start, *cache_safe_end;
     {
 
         /* Not valid. Release the protection.  */
-        _ux_system_mutex_off(&_ux_system -> ux_system_mutex);
+        UX_RESTORE
 
         /* Error trap.  */
         _ux_system_error_handler(UX_SYSTEM_LEVEL_THREAD,
@@ -125,7 +131,7 @@ UCHAR               *cache_safe_start, *cache_safe_end;
     {
 
         /* Not valid. Release the protection.  */
-        _ux_system_mutex_off(&_ux_system -> ux_system_mutex);
+        UX_RESTORE
 
         /* Error trap. */
         _ux_system_error_handler(UX_SYSTEM_LEVEL_THREAD, UX_SYSTEM_CONTEXT_UTILITY, UX_MEMORY_CORRUPTED);
@@ -225,7 +231,7 @@ UCHAR               *cache_safe_start, *cache_safe_end;
     }
 
     /* Release the protection.  */
-    _ux_system_mutex_off(&_ux_system -> ux_system_mutex);
+    UX_RESTORE
 
     /* Return to caller.  */
     return;
