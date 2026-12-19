@@ -64,10 +64,10 @@ void platform_esp_uart_write(const char *str) {
 }
 const char *host_platform_last_esp_cmd(void) { return s_last_esp_cmd; }
 
-/* Simulated NOR flash slots (68 KB per slot, enough for 256 B header + 64 KB
- * Freezer ROM or 24 KB Profile ROMs). Enforces NOR semantics (erase -> 0xFF,
- * write only clears 1->0 bits) so bugs forgetting erase fail in host tests! */
-#define HOST_FLASH_SLOT_BYTES (68u * 1024u)
+/* Simulated NOR flash sectors (2 x 128 KB matching STM32F407ZET6 Sectors 6..7).
+ * Enforces NOR semantics (erase -> 0xFF, write only clears 1->0 bits) so bugs
+ * forgetting erase fail in host tests! */
+#define HOST_FLASH_SLOT_BYTES (128u * 1024u)
 static uint8_t s_host_flash[FLASH_SLOT_COUNT][HOST_FLASH_SLOT_BYTES];
 static int     s_host_flash_inited;
 

@@ -2,35 +2,38 @@
 """
 make_profiles_image.py — Build flashable MegaXE / TonnereXL profile & ROM packs.
 
-Produces a 640 KB binary (and optional Intel HEX / merged 1 MB full-flash image)
-matching STM32F407ZG Sectors 7..11 (0x08060000..0x080FFFFF) and profiles.c:
+Produces a 256 KB binary (and optional Intel HEX / merged 512 KB full-flash
+image) matching STM32F407ZET6 (512 KB) Sectors 6..7 (0x08040000..0x0807FFFF)
+and profiles.c:
 
-  Offset 0x00000 (Sector  7, 0x08060000): Shared 64 KB Turbo Freezer ROM
-  Offset 0x20000 (Sector  8, 0x08080000): Profile 1 (settings + 8K BASIC + 16K OS)
-  Offset 0x40000 (Sector  9, 0x080A0000): Profile 2 (settings + 8K BASIC + 16K OS)
-  Offset 0x60000 (Sector 10, 0x080C0000): Profile 3 (settings + 8K BASIC + 16K OS)
-  Offset 0x80000 (Sector 11, 0x080E0000): Profile 4 (settings + 8K BASIC + 16K OS)
+  Sector 6 (0x08040000, 128 KB): Profiles 1..4 (4 x 32 KB sub-slots)
+    Offset 0x00000 (0x08040000): Profile 1 (settings + 8K BASIC + 16K OS)
+    Offset 0x08000 (0x08048000): Profile 2 (settings + 8K BASIC + 16K OS)
+    Offset 0x10000 (0x08050000): Profile 3 (settings + 8K BASIC + 16K OS)
+    Offset 0x18000 (0x08058000): Profile 4 (settings + 8K BASIC + 16K OS)
+  Sector 7 (0x08060000, 128 KB): Shared 64 KB Turbo Freezer ROM
+    Offset 0x20000 (0x08060000): Freezer ROM (256 B header + 64 KB ROM)
 
-The same 640 KB output file can be:
+The same 256 KB output file can be:
   1. Dropped onto the SD card (e.g. PROFILES.BIN) and flashed in-menu via
-     F12 -> Flash Pack (CRC32-verified per slot; blank slots are skipped).
-  2. Flashed directly to STM32 0x08060000 via ST-Link / DFU / CubeProgrammer.
-  3. Merged with firmware.bin (--merge-firmware) into a single 1 MB factory image.
+     F12 -> Flash Pack (CRC32-verified per slot; blank slots preserve flash).
+  2. Flashed directly to STM32 0x08040000 via ./flash_profiles (DFU) or ST-Link.
+  3. Merged with firmware.bin (--merge-firmware) into a single 512 KB image.
 """
 import argparse
 import json
-import os
 import struct
 import sys
 import zlib
 from pathlib import Path
 
-SLOT_SIZE         = 128 * 1024
-SLOT_COUNT        = 5
-PACK_SIZE         = SLOT_SIZE * SLOT_COUNT  # 640 KB
+SECTOR_SIZE       = 128 * 1024
+PROFILE_SUBSLOT   = 32 * 1024
+PACK_SIZE         = 2 * SECTOR_SIZE             # 256 KB (Sectors 6..7)
 FLASH_BASE        = 0x08000000
-PROFILES_BASE     = 0x08060000
-FW_MAX_SIZE       = PROFILES_BASE - FLASH_BASE  # 384 KB (Sectors 0..6)
+PROFILES_BASE     = 0x08040000
+FREEZER_BASE      = 0x08060000
+FW_MAX_SIZE       = PROFILES_BASE - FLASH_BASE  # 256 KB (Sectors 0..5)
 
 HDR_SIZE          = 256
 PROFILE_MAGIC     = 0x314F5250  # "PRO1"
@@ -126,7 +129,7 @@ def build_freezer_slot(path: Path) -> bytes:
     crc = crc32_ieee(body + rom)
     hdr = struct.pack("<IIII", FREEZER_MAGIC, FREEZER_VERSION, ROM_FREEZER_BYTES, crc) + body
     slot = hdr + rom
-    return slot + (b"\xFF" * (SLOT_SIZE - len(slot)))
+    return slot + (b"\xFF" * (SECTOR_SIZE - len(slot)))
 
 
 def resolve_rom_path(rel_or_abs: str, search_dirs: list[Path]) -> Path:
@@ -194,7 +197,7 @@ def build_profile_slot(cfg: dict, search_dirs: list[Path]) -> bytes:
     crc = crc32_ieee(crc_payload)
     hdr = struct.pack("<IIII", PROFILE_MAGIC, PROFILE_VERSION, flags, crc) + body
 
-    slot = bytearray(b"\xFF" * SLOT_SIZE)
+    slot = bytearray(b"\xFF" * PROFILE_SUBSLOT)
     slot[0:HDR_SIZE] = hdr
     if flags & PROF_FLAG_HAS_BASIC:
         slot[HDR_SIZE : HDR_SIZE + ROM_BASIC_BYTES] = basic_rom
@@ -239,32 +242,17 @@ def verify_pack(path: Path) -> int:
         return 1
 
     ok = True
-    # Slot 0: Freezer
-    s0 = data[0:SLOT_SIZE]
-    magic, ver, rlen, crc = struct.unpack_from("<IIII", s0, 0)
-    if magic == 0xFFFFFFFF:
-        print("Slot 0 (Sector  7, 0x08060000): [empty]")
-    elif magic == FREEZER_MAGIC and ver == FREEZER_VERSION and rlen == ROM_FREEZER_BYTES:
-        calc = crc32_ieee(s0[16:HDR_SIZE] + s0[HDR_SIZE : HDR_SIZE + ROM_FREEZER_BYTES])
-        name = s0[16:48].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-        status = "OK" if calc == crc else f"BAD CRC (got {calc:#x} want {crc:#x})"
-        if calc != crc:
-            ok = False
-        print(f"Slot 0 (Sector  7, 0x08060000): Freezer ROM {name!r} (64K) [{status}]")
-    else:
-        print(f"Slot 0 (Sector  7, 0x08060000): INVALID header magic={magic:#x}")
-        ok = False
-
-    # Slots 1..4: Profiles 1..4
+    # Sector 6 (0x08040000): Profiles 1..4 (4 x 32 KB sub-slots)
     for p in range(1, 5):
-        s = data[p * SLOT_SIZE : (p + 1) * SLOT_SIZE]
-        addr = PROFILES_BASE + p * SLOT_SIZE
+        off0 = (p - 1) * PROFILE_SUBSLOT
+        s = data[off0 : off0 + PROFILE_SUBSLOT]
+        addr = PROFILES_BASE + off0
         magic, ver, flags, crc = struct.unpack_from("<IIII", s, 0)
         if magic == 0xFFFFFFFF:
-            print(f"Slot {p} (Sector {7+p:2d}, {addr:#010x}): [empty]")
+            print(f"Profile {p} (Sector 6, {addr:#010x}): [empty]")
             continue
         if magic != PROFILE_MAGIC or ver != PROFILE_VERSION:
-            print(f"Slot {p} (Sector {7+p:2d}, {addr:#010x}): INVALID header magic={magic:#x}")
+            print(f"Profile {p} (Sector 6, {addr:#010x}): INVALID header magic={magic:#x}")
             ok = False
             continue
         payload = s[16:HDR_SIZE]
@@ -281,12 +269,29 @@ def verify_pack(path: Path) -> int:
         os_nm = s[32:64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
         bas_nm = s[64:96].split(b"\x00", 1)[0].decode("ascii", errors="replace")
         print(
-            f"Slot {p} (Sector {7+p:2d}, {addr:#010x}): Profile {p} "
+            f"Profile {p} (Sector 6, {addr:#010x}): "
             f"cpu={vals[0]}x{'(VB)' if vals[1] else ''} sys={'800' if vals[3] else 'XL'} "
             f"ram={vals[4]} kbd={'ANSI' if vals[5] else 'ISO'} "
             f"vid={VIDEO_NAMES.get(vals[6], vals[6])}/{'PAL' if vals[7] else 'NTSC'} "
             f"fn={vals[10]} os={os_nm or '-'} basic={bas_nm or '-'} [{status}]"
         )
+
+    # Sector 7 (0x08060000): Shared Freezer ROM
+    sf = data[SECTOR_SIZE : 2 * SECTOR_SIZE]
+    magic, ver, rlen, crc = struct.unpack_from("<IIII", sf, 0)
+    if magic == 0xFFFFFFFF:
+        print(f"Freezer   (Sector 7, {FREEZER_BASE:#010x}): [empty]")
+    elif magic == FREEZER_MAGIC and ver == FREEZER_VERSION and rlen == ROM_FREEZER_BYTES:
+        calc = crc32_ieee(sf[16:HDR_SIZE] + sf[HDR_SIZE : HDR_SIZE + ROM_FREEZER_BYTES])
+        name = sf[16:48].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        status = "OK" if calc == crc else f"BAD CRC (got {calc:#x} want {crc:#x})"
+        if calc != crc:
+            ok = False
+        print(f"Freezer   (Sector 7, {FREEZER_BASE:#010x}): Freezer ROM {name!r} (64K) [{status}]")
+    else:
+        print(f"Freezer   (Sector 7, {FREEZER_BASE:#010x}): INVALID header magic={magic:#x}")
+        ok = False
+
     return 0 if ok else 1
 
 
@@ -297,14 +302,14 @@ def main() -> int:
                     help="Base directory for relative ROM paths (default: JSON dir, then CWD)")
     ap.add_argument("--freezer", type=Path, help="64 KB Turbo Freezer ROM (overrides config)")
     ap.add_argument("--out", "-o", type=Path, default=Path("PROFILES.BIN"),
-                    help="Output 640 KB pack binary (default: PROFILES.BIN)")
-    ap.add_argument("--hex", type=Path, help="Also write Intel HEX at 0x08060000")
+                    help="Output 256 KB pack binary (default: PROFILES.BIN)")
+    ap.add_argument("--hex", type=Path, help="Also write Intel HEX at 0x08040000")
     ap.add_argument("--merge-firmware", type=Path,
-                    help="Merge with STM32 firmware.bin (<=384 KB) into a 1 MB full flash image")
+                    help="Merge with STM32 firmware.bin (<=256 KB) into a 512 KB full flash image")
     ap.add_argument("--full-out", type=Path, default=Path("megaxe_full.bin"),
-                    help="Output path for merged 1 MB image (default: megaxe_full.bin)")
-    ap.add_argument("--full-hex", type=Path, help="Also write Intel HEX for merged 1 MB image")
-    ap.add_argument("--verify", type=Path, help="Verify an existing 640 KB pack binary and exit")
+                    help="Output path for merged 512 KB image (default: megaxe_full.bin)")
+    ap.add_argument("--full-hex", type=Path, help="Also write Intel HEX for merged 512 KB image")
+    ap.add_argument("--verify", type=Path, help="Verify an existing 256 KB pack binary and exit")
     args = ap.parse_args()
 
     if args.verify:
@@ -320,21 +325,21 @@ def main() -> int:
     if Path.cwd().resolve() not in search_dirs:
         search_dirs.append(Path.cwd().resolve())
 
-    slots = [b"\xFF" * SLOT_SIZE for _ in range(SLOT_COUNT)]
-
-    freezer_path = args.freezer or (
-        resolve_rom_path(cfg["freezer_rom"], search_dirs) if cfg.get("freezer_rom") else None
-    )
-    if freezer_path:
-        slots[0] = build_freezer_slot(freezer_path)
-
+    prof_slots = [b"\xFF" * PROFILE_SUBSLOT for _ in range(4)]
     profiles = cfg.get("profiles", {})
     for p in range(1, 5):
         pcfg = profiles.get(str(p)) or profiles.get(p)
         if pcfg is not None:
-            slots[p] = build_profile_slot(pcfg, search_dirs)
+            prof_slots[p - 1] = build_profile_slot(pcfg, search_dirs)
 
-    pack = b"".join(slots)
+    freezer_sector = b"\xFF" * SECTOR_SIZE
+    freezer_path = args.freezer or (
+        resolve_rom_path(cfg["freezer_rom"], search_dirs) if cfg.get("freezer_rom") else None
+    )
+    if freezer_path:
+        freezer_sector = build_freezer_slot(freezer_path)
+
+    pack = b"".join(prof_slots) + freezer_sector
     assert len(pack) == PACK_SIZE
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

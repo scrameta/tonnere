@@ -1,10 +1,10 @@
 /*
  * profiles.h — 4-profile settings + per-profile OS/BASIC/Freezer ROM storage.
  *
- * Mirrors EclaireXL's 4-profile system on MegaXE/TonnereXL:
- *   - STM32F407ZG internal Flash Sectors 7..11 hold:
- *       Sector  7: shared 64 KB Turbo Freezer ROM
- *       Sectors 8..11: Profiles 1..4 (machine settings + 8 KB BASIC + 16 KB OS)
+ * Mirrors EclaireXL's 4-profile system on MegaXE/TonnereXL (STM32F407ZET6 512 KB):
+ *   - STM32F407ZET6 internal Flash Sectors 6..7 (256 KB total, 0x08040000..0x0807FFFF):
+ *       Sector 6 (0x08040000, 128 KB): Profiles 1..4 (4 x 32 KB sub-slots)
+ *       Sector 7 (0x08060000, 128 KB): Shared 64 KB Turbo Freezer ROM
  *   - SD card overrides:
  *       /TONNERE.CFG (plain text key=value settings, editable on a PC)
  *       /roms/ataribas.rom, /roms/atarixl.rom, /roms/freezer.rom (or root /)
@@ -12,6 +12,7 @@
  *       BASIC   (8 KB)  -> word 0x380000 (SDRAM byte 0x700000)
  *       OS      (16 KB) -> word 0x382000 (SDRAM byte 0x704000)
  *       Freezer (64 KB) -> word 0x250000 (SDRAM byte 0x4A0000)
+ *       Staging (128 KB)-> word 0x390000 (SDRAM byte 0x720000, Sector 6 RMW scratch)
  */
 #ifndef TONNEREXL_PROFILES_H
 #define TONNEREXL_PROFILES_H
@@ -27,17 +28,19 @@ extern "C" {
 #define PROFILE_MIN           1
 #define PROFILE_MAX           4
 #define PROFILE_COUNT         4
+#define PROFILE_SUBSLOT_BYTES (32u * 1024u)
 
 /* Aperture 1 physical word addresses matching address_decoder.vhdl (low_memory=0). */
 #define ROM_APERTURE          1
-#define ROM_BASIC_PHYS_WORD   0x380000u  /* SDRAM byte 0x700000 (8 KB)  */
-#define ROM_OS_PHYS_WORD      0x382000u  /* SDRAM byte 0x704000 (16 KB) */
-#define ROM_FREEZER_PHYS_WORD 0x250000u  /* SDRAM byte 0x4A0000 (64 KB) */
+#define ROM_BASIC_PHYS_WORD   0x380000u  /* SDRAM byte 0x700000 (8 KB)   */
+#define ROM_OS_PHYS_WORD      0x382000u  /* SDRAM byte 0x704000 (16 KB)  */
+#define ROM_FREEZER_PHYS_WORD 0x250000u  /* SDRAM byte 0x4A0000 (64 KB)  */
+#define ROM_STAGE_PHYS_WORD   0x390000u  /* SDRAM byte 0x720000 (128 KB) */
 
-#define ROM_BASIC_BYTES       0x2000u    /*  8 KB BASIC ROM             */
-#define ROM_OS_BYTES          0x4000u    /* 16 KB XL/XE OS ROM          */
-#define ROM_OS800_BYTES       0x2800u    /* 10 KB 400/800 OS ROM        */
-#define ROM_FREEZER_BYTES     0x10000u   /* 64 KB Turbo Freezer ROM     */
+#define ROM_BASIC_BYTES       0x2000u    /*  8 KB BASIC ROM              */
+#define ROM_OS_BYTES          0x4000u    /* 16 KB XL/XE OS ROM           */
+#define ROM_OS800_BYTES       0x2800u    /* 10 KB 400/800 OS ROM         */
+#define ROM_FREEZER_BYTES     0x10000u   /* 64 KB Turbo Freezer ROM      */
 
 /* Return values from profile_load_rom_file(). */
 enum profile_rom_kind {
@@ -95,13 +98,17 @@ unsigned profile_load_sd(int apply_video);
  * Returns 0 on success, -1 if SD not mounted or write fails. */
 int profile_save_sd(void);
 
-/* Flash a 640 KB ROM/profile pack (5 x 128 KB slots matching STM32 Sectors
- * 7..11, created by tools/make_profiles_image.py) from an open SD file.
+/* Flash a 256 KB ROM/profile pack (2 x 128 KB sectors matching STM32F407ZET6
+ * Sectors 6..7 at 0x08040000..0x0807FFFF, created by tools/make_profiles_image.py)
+ * from an open SD file:
+ *   0x00000..0x1FFFF (Sector 6): Profiles 1..4 (4 x 32 KB sub-slots)
+ *   0x20000..0x3FFFF (Sector 7): Shared 64 KB Turbo Freezer ROM
  * Verifies every non-empty slot's magic + CRC32 BEFORE erasing any flash
- * sector; empty (0xFFFFFFFF) slots are skipped. Returns number of flashed
- * slots (>=0) on success, or -1 on invalid/corrupt file or I/O error. */
-#define PROFILE_PACK_SLOT_BYTES (128u * 1024u)
-#define PROFILE_PACK_BYTES      (5u * PROFILE_PACK_SLOT_BYTES)
+ * sector; empty (0xFFFFFFFF) slots preserve existing flash contents. Returns
+ * number of flashed slots (>=0) on success, or -1 on invalid/corrupt file. */
+#define PROFILE_PACK_SECTOR_BYTES  (128u * 1024u)
+#define PROFILE_PACK_FREEZER_OFF   PROFILE_PACK_SECTOR_BYTES
+#define PROFILE_PACK_BYTES         (2u * PROFILE_PACK_SECTOR_BYTES)
 int profile_flash_pack_file(struct SimpleFile *f);
 
 #ifdef __cplusplus

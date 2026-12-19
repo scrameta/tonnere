@@ -82,18 +82,16 @@ uint32_t platform_time_us(void);
  * baud on MegaXE). Safe no-op/capture on host. */
 void     platform_esp_uart_write(const char *str);
 
-/* Persistent internal flash slots for Turbo Freezer ROM and Profiles 1..4.
- * On STM32F407ZG each slot maps to one dedicated 128 KB flash sector
- * (Sectors 7..11, 0x08060000..0x080FFFFF); on host it is backed by an
- * in-memory NOR-flash model (initialised to 0xFF). All functions return 0 on
- * success, non-zero on error. */
+/* Persistent internal flash sectors for Profiles 1..4 and Turbo Freezer ROM.
+ * On STM32F407ZET6 (512 KB, Sectors 0..7):
+ *   slot 0 -> Sector 6 (0x08040000, 128 KB): Profiles 1..4 (4 x 32 KB sub-slots)
+ *   slot 1 -> Sector 7 (0x08060000, 128 KB): Shared 64 KB Turbo Freezer ROM
+ * On host it is backed by an in-memory NOR-flash model (initialised to 0xFF).
+ * All functions return 0 on success, non-zero on error. */
 enum platform_flash_slot {
-    FLASH_SLOT_FREEZER   = 0,  /* Sector  7: 0x08060000 (shared 64 KB Freezer ROM) */
-    FLASH_SLOT_PROFILE_1 = 1,  /* Sector  8: 0x08080000 (Profile 1 settings + ROMs) */
-    FLASH_SLOT_PROFILE_2 = 2,  /* Sector  9: 0x080A0000 (Profile 2 settings + ROMs) */
-    FLASH_SLOT_PROFILE_3 = 3,  /* Sector 10: 0x080C0000 (Profile 3 settings + ROMs) */
-    FLASH_SLOT_PROFILE_4 = 4,  /* Sector 11: 0x080E0000 (Profile 4 settings + ROMs) */
-    FLASH_SLOT_COUNT     = 5
+    FLASH_SLOT_PROFILES = 0,  /* Sector 6: 0x08040000 (Profiles 1..4, 4 x 32 KB) */
+    FLASH_SLOT_FREEZER  = 1,  /* Sector 7: 0x08060000 (shared 64 KB Freezer ROM) */
+    FLASH_SLOT_COUNT    = 2
 };
 
 size_t platform_flash_slot_size(void);

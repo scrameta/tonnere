@@ -837,11 +837,16 @@ static void test_profiles_and_roms(void)
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x1800u), 0x50u);
     CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x70u);
 
-    /* Re-save Profile 1 with only settings changed (no ROM reload) -> keeps XL_OS */
+    /* Re-save Profile 1 with only settings changed (no ROM reload) -> keeps XL_OS
+     * AND preserves sibling Profile 2 sharing Sector 6 via SDRAM staging. */
     profiles_init();
     machine_set_cpu_turbo(16u, 0);
     CHECK(profile_save_flash(1) == 0);
     profiles_init();
+    CHECK(profile_load_flash(2, 0) == 0);
+    CHECK_EQ_U32((unsigned)machine_get_atari800_mode(), 1u);
+    CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x1800u), 0x50u);
+    CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x70u);
     CHECK(profile_load_flash(1, 0) == 0);
     CHECK_EQ_U32(machine_get_cpu_turbo(), 16u);
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0xA0u);
@@ -849,7 +854,7 @@ static void test_profiles_and_roms(void)
 
     /* Corrupt a byte in Profile 2 flash -> CRC rejects without clobbering state */
     uint8_t zero = 0x00u;
-    CHECK(platform_flash_write(FLASH_SLOT_PROFILE_2, 20u, &zero, 1u) == 0);
+    CHECK(platform_flash_write(FLASH_SLOT_PROFILES, PROFILE_SUBSLOT_BYTES + 20u, &zero, 1u) == 0);
     CHECK(profile_load_flash(2, 0) != 0);
     CHECK_EQ_U32(machine_get_cpu_turbo(), 16u);
 
@@ -878,37 +883,52 @@ static void test_profiles_and_roms(void)
     free(f);
 }
 
-static void write_pack_from_flash(const char *path, const int include_slot[FLASH_SLOT_COUNT],
-                                  int corrupt_slot, uint32_t corrupt_off)
+static void write_pack_from_flash(const char *path, const int include_prof[PROFILE_COUNT],
+                                  int include_freezer, int corrupt_file_off)
 {
     struct SimpleFile *f = new_file();
     uint8_t page[512];
     int wr = 0;
 
     CHECK(file_create(path, f) == SimpleFile_OK);
-    for (int slot = 0; slot < FLASH_SLOT_COUNT; slot++) {
-        uint32_t active_bytes = 0u;
-        if (include_slot[slot]) {
-            active_bytes = (slot == FLASH_SLOT_FREEZER)
-                               ? (256u + ROM_FREEZER_BYTES)
-                               : (256u + ROM_BASIC_BYTES + ROM_OS_BYTES);
-        }
-        for (uint32_t off = 0u; off < PROFILE_PACK_SLOT_BYTES; off += sizeof(page)) {
+
+    /* Sector 6 (0x00000..0x1FFFF): 4 x 32 KB profile sub-slots */
+    for (int p = 0; p < PROFILE_COUNT; p++) {
+        uint32_t sub_base = (uint32_t)p * PROFILE_SUBSLOT_BYTES;
+        for (uint32_t off = 0u; off < PROFILE_SUBSLOT_BYTES; off += sizeof(page)) {
             uint32_t n = sizeof(page);
-            if (off < active_bytes) {
-                uint32_t rd = active_bytes - off;
-                if (rd > n) rd = n;
-                memset(page, 0xFF, n);
-                CHECK(platform_flash_read(slot, off, page, rd) == 0);
+            if (include_prof[p]) {
+                CHECK(platform_flash_read(FLASH_SLOT_PROFILES, sub_base + off, page, n) == 0);
             } else {
                 memset(page, 0xFF, n);
             }
-            if (slot == corrupt_slot && corrupt_off >= off && corrupt_off < off + n) {
-                page[corrupt_off - off] ^= 0x55u;
+            uint32_t file_off = sub_base + off;
+            if (corrupt_file_off >= 0 &&
+                (uint32_t)corrupt_file_off >= file_off &&
+                (uint32_t)corrupt_file_off < file_off + n) {
+                page[(uint32_t)corrupt_file_off - file_off] ^= 0x55u;
             }
             CHECK(file_write(f, page, (int)n, &wr) == SimpleFile_OK && (uint32_t)wr == n);
         }
     }
+
+    /* Sector 7 (0x20000..0x3FFFF): 128 KB shared Freezer ROM */
+    for (uint32_t off = 0u; off < PROFILE_PACK_SECTOR_BYTES; off += sizeof(page)) {
+        uint32_t n = sizeof(page);
+        if (include_freezer) {
+            CHECK(platform_flash_read(FLASH_SLOT_FREEZER, off, page, n) == 0);
+        } else {
+            memset(page, 0xFF, n);
+        }
+        uint32_t file_off = PROFILE_PACK_FREEZER_OFF + off;
+        if (corrupt_file_off >= 0 &&
+            (uint32_t)corrupt_file_off >= file_off &&
+            (uint32_t)corrupt_file_off < file_off + n) {
+            page[(uint32_t)corrupt_file_off - file_off] ^= 0x55u;
+        }
+        CHECK(file_write(f, page, (int)n, &wr) == SimpleFile_OK && (uint32_t)wr == n);
+    }
+
     file_write_flush();
     file_close(f);
     free(f);
@@ -925,7 +945,7 @@ static void test_profile_flash_pack(void)
     mount_fresh();
     CHECK(sd_media_is_mounted());
 
-    /* Create source ROMs and populate Flash Slots 0 (Freezer), 1 (P1), 3 (P3) */
+    /* Create source ROMs and populate Freezer + P1 + P3 in flash */
     write_rom_file("/PK_OS1.ROM",  ROM_OS_BYTES,      0x11u);
     write_rom_file("/PK_BAS1.ROM", ROM_BASIC_BYTES,   0x22u);
     write_rom_file("/PK_OS3.ROM",  ROM_OS800_BYTES,   0x33u);
@@ -954,10 +974,11 @@ static void test_profile_flash_pack(void)
     machine_set_key_type(KEY_TYPE_ANSI);
     CHECK(profile_save_flash(3) == 0);
 
-    /* Export valid pack (Freezer + P1 + P3; P2 & P4 blank) and a corrupt pack */
-    const int inc[FLASH_SLOT_COUNT] = { 1, 1, 0, 1, 0 };
-    write_pack_from_flash("/PROFILES.BIN", inc, -1, 0u);
-    write_pack_from_flash("/BADPACK.BIN",  inc, FLASH_SLOT_PROFILE_3, 256u + ROM_BASIC_BYTES + 17u);
+    /* Export valid 256 KB pack (P1 + P3 + Freezer; P2 & P4 blank) and a corrupt pack */
+    const int inc[PROFILE_COUNT] = { 1, 0, 1, 0 };
+    write_pack_from_flash("/PROFILES.BIN", inc, 1, -1);
+    write_pack_from_flash("/BADPACK.BIN",  inc, 1,
+                          (int)((2u * PROFILE_SUBSLOT_BYTES) + 256u + ROM_BASIC_BYTES + 17u));
 
     /* Wipe flash completely, then pre-populate P2 so we verify blank slots preserve P2 */
     host_platform_flash_reset();

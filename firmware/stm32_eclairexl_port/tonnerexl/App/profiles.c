@@ -344,24 +344,87 @@ enum profile_rom_kind profile_load_rom_file(struct SimpleFile *f)
     return ROM_KIND_ERR;
 }
 
-/* ---- Flash validation helpers ---- */
+/* ---- Flash validation & Sector 6 sub-slot helpers ---- */
 
-static int read_valid_profile_hdr(int slot, struct profile_flash_hdr *hdr)
+static uint32_t profile_subslot_off(int profile)
 {
-    if (platform_flash_read(slot, 0u, hdr, sizeof(*hdr)) != 0) return -1;
+    return (uint32_t)(profile - 1) * PROFILE_SUBSLOT_BYTES;
+}
+
+static uint32_t profile_stage_word(int profile)
+{
+    return ROM_STAGE_PHYS_WORD + ((uint32_t)(profile - 1) * (PROFILE_SUBSLOT_BYTES / 2u));
+}
+
+static int read_valid_profile_hdr(int profile, struct profile_flash_hdr *hdr)
+{
+    uint32_t base = profile_subslot_off(profile);
+    if (platform_flash_read(FLASH_SLOT_PROFILES, base, hdr, sizeof(*hdr)) != 0) return -1;
     if (hdr->magic != PROFILE_MAGIC || hdr->version != PROFILE_VERSION) return -1;
 
     uint32_t crc = crc32_init();
     crc = crc32_update(crc, ((const uint8_t *)hdr) + 16u, sizeof(*hdr) - 16u);
     if (hdr->flags & PROF_FLAG_HAS_BASIC) {
-        if (crc_flash_range(slot, PROF_BASIC_OFF, ROM_BASIC_BYTES, &crc) != 0) return -1;
+        if (crc_flash_range(FLASH_SLOT_PROFILES, base + PROF_BASIC_OFF,
+                            ROM_BASIC_BYTES, &crc) != 0) return -1;
     }
     if (hdr->flags & PROF_FLAG_HAS_OS) {
-        if (crc_flash_range(slot, PROF_OS_OFF, ROM_OS_BYTES, &crc) != 0) return -1;
+        if (crc_flash_range(FLASH_SLOT_PROFILES, base + PROF_OS_OFF,
+                            ROM_OS_BYTES, &crc) != 0) return -1;
     }
     if (crc32_final(crc) != hdr->crc32) return -1;
     hdr->os_name[ROM_NAME_MAX - 1u]    = '\0';
     hdr->basic_name[ROM_NAME_MAX - 1u] = '\0';
+    return 0;
+}
+
+/* Stage a single valid profile sub-slot from Sector 6 into SDRAM so it
+ * survives a Sector 6 erase. Records its header flags in *flags_out. */
+static int stage_profile_to_sdram(int profile, uint32_t *flags_out)
+{
+    struct profile_flash_hdr hdr;
+    if (read_valid_profile_hdr(profile, &hdr) != 0) return 0; /* empty/invalid */
+
+    uint32_t base = profile_subslot_off(profile);
+    uint32_t sw   = profile_stage_word(profile);
+    if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base, sw, FLASH_HDR_BYTES) != 0) {
+        return -1;
+    }
+    if (hdr.flags & PROF_FLAG_HAS_BASIC) {
+        if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_BASIC_OFF,
+                                  sw + (PROF_BASIC_OFF / 2u), ROM_BASIC_BYTES) != 0) {
+            return -1;
+        }
+    }
+    if (hdr.flags & PROF_FLAG_HAS_OS) {
+        if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_OS_OFF,
+                                  sw + (PROF_OS_OFF / 2u), ROM_OS_BYTES) != 0) {
+            return -1;
+        }
+    }
+    *flags_out = hdr.flags;
+    return 1;
+}
+
+static int restore_staged_profile_to_flash(int profile, uint32_t flags)
+{
+    uint32_t base = profile_subslot_off(profile);
+    uint32_t sw   = profile_stage_word(profile);
+    if (stream_sdram_to_flash(sw, FLASH_SLOT_PROFILES, base, FLASH_HDR_BYTES) != 0) {
+        return -1;
+    }
+    if (flags & PROF_FLAG_HAS_BASIC) {
+        if (stream_sdram_to_flash(sw + (PROF_BASIC_OFF / 2u), FLASH_SLOT_PROFILES,
+                                  base + PROF_BASIC_OFF, ROM_BASIC_BYTES) != 0) {
+            return -1;
+        }
+    }
+    if (flags & PROF_FLAG_HAS_OS) {
+        if (stream_sdram_to_flash(sw + (PROF_OS_OFF / 2u), FLASH_SLOT_PROFILES,
+                                  base + PROF_OS_OFF, ROM_OS_BYTES) != 0) {
+            return -1;
+        }
+    }
     return 0;
 }
 
@@ -426,8 +489,7 @@ int profile_slot_valid(int profile)
     int idx = profile - 1;
     if (s_slot_valid[idx] < 0) {
         struct profile_flash_hdr hdr;
-        int slot = FLASH_SLOT_PROFILE_1 + idx;
-        s_slot_valid[idx] = (read_valid_profile_hdr(slot, &hdr) == 0) ? 1 : 0;
+        s_slot_valid[idx] = (read_valid_profile_hdr(profile, &hdr) == 0) ? 1 : 0;
     }
     return (s_slot_valid[idx] > 0) ? 1 : 0;
 }
@@ -435,11 +497,11 @@ int profile_slot_valid(int profile)
 int profile_load_flash(int profile, int apply_video)
 {
     if (profile < PROFILE_MIN || profile > PROFILE_MAX) return -1;
-    int idx  = profile - 1;
-    int slot = FLASH_SLOT_PROFILE_1 + idx;
+    int idx = profile - 1;
+    uint32_t base = profile_subslot_off(profile);
 
     struct profile_flash_hdr hdr;
-    if (read_valid_profile_hdr(slot, &hdr) != 0) {
+    if (read_valid_profile_hdr(profile, &hdr) != 0) {
         s_slot_valid[idx] = 0;
         if (!s_freezer_loaded) {
             (void)load_freezer_from_flash();
@@ -464,14 +526,14 @@ int profile_load_flash(int profile, int apply_video)
     /* Stream ROMs into SDRAM AFTER any video PLL switch so a PLL relock cannot
      * disturb SDRAM contents. */
     if (hdr.flags & PROF_FLAG_HAS_BASIC) {
-        if (stream_flash_to_sdram(slot, PROF_BASIC_OFF,
+        if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_BASIC_OFF,
                                   ROM_BASIC_PHYS_WORD, ROM_BASIC_BYTES) == 0) {
             s_basic_loaded = 1;
             copy_name(s_basic_name, hdr.basic_name);
         }
     }
     if (hdr.flags & PROF_FLAG_HAS_OS) {
-        if (stream_flash_to_sdram(slot, PROF_OS_OFF,
+        if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_OS_OFF,
                                   ROM_OS_PHYS_WORD, ROM_OS_BYTES) == 0) {
             s_os_loaded = 1;
             copy_name(s_os_name, hdr.os_name);
@@ -491,14 +553,13 @@ int profile_load_flash(int profile, int apply_video)
 int profile_save_flash(int profile)
 {
     if (profile < PROFILE_MIN || profile > PROFILE_MAX) return -1;
-    int idx  = profile - 1;
-    int slot = FLASH_SLOT_PROFILE_1 + idx;
+    int idx = profile - 1;
+    uint32_t base = profile_subslot_off(profile);
 
-    /* Preserve any ROMs already stored in this profile slot if the user hasn't
-     * loaded a replacement into SDRAM yet, using SDRAM itself as staging so we
-     * need zero extra STM32 RAM across the sector erase. */
+    /* Preserve any ROMs already stored in this profile sub-slot if the user
+     * hasn't loaded a replacement into SDRAM yet. */
     struct profile_flash_hdr prev;
-    int prev_valid = (read_valid_profile_hdr(slot, &prev) == 0);
+    int prev_valid = (read_valid_profile_hdr(profile, &prev) == 0);
     int save_basic = s_basic_loaded;
     int save_os    = s_os_loaded;
     char basic_nm[ROM_NAME_MAX];
@@ -507,14 +568,14 @@ int profile_save_flash(int profile)
     copy_name(os_nm, s_os_name);
 
     if (!save_basic && prev_valid && (prev.flags & PROF_FLAG_HAS_BASIC)) {
-        if (stream_flash_to_sdram(slot, PROF_BASIC_OFF,
+        if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_BASIC_OFF,
                                   ROM_BASIC_PHYS_WORD, ROM_BASIC_BYTES) == 0) {
             save_basic = 1;
             copy_name(basic_nm, prev.basic_name);
         }
     }
     if (!save_os && prev_valid && (prev.flags & PROF_FLAG_HAS_OS)) {
-        if (stream_flash_to_sdram(slot, PROF_OS_OFF,
+        if (stream_flash_to_sdram(FLASH_SLOT_PROFILES, base + PROF_OS_OFF,
                                   ROM_OS_PHYS_WORD, ROM_OS_BYTES) == 0) {
             save_os = 1;
             copy_name(os_nm, prev.os_name);
@@ -551,23 +612,49 @@ int profile_save_flash(int profile)
     }
     hdr.crc32 = crc32_final(crc);
 
-    s_slot_valid[idx] = -1;
-    if (platform_flash_erase(slot) != 0) return -1;
-    if (platform_flash_write(slot, 0u, &hdr, sizeof(hdr)) != 0) return -1;
-    if (save_basic && stream_sdram_to_flash(ROM_BASIC_PHYS_WORD, slot,
-                                            PROF_BASIC_OFF, ROM_BASIC_BYTES) != 0) {
+    /* Profiles 1..4 share Sector 6 (128 KB): stage the other 3 valid profiles
+     * into FPGA SDRAM before erasing Sector 6, then write all 4 back. */
+    uint8_t  staged[PROFILE_COUNT];
+    uint32_t staged_flags[PROFILE_COUNT];
+    memset(staged, 0, sizeof(staged));
+    memset(staged_flags, 0, sizeof(staged_flags));
+    for (int p = PROFILE_MIN; p <= PROFILE_MAX; p++) {
+        if (p == profile) continue;
+        int rc = stage_profile_to_sdram(p, &staged_flags[p - 1]);
+        if (rc < 0) return -1;
+        if (rc > 0) staged[p - 1] = 1u;
+    }
+
+    profile_invalidate_slot_cache();
+    if (platform_flash_erase(FLASH_SLOT_PROFILES) != 0) return -1;
+
+    /* Program the updated profile */
+    if (platform_flash_write(FLASH_SLOT_PROFILES, base, &hdr, sizeof(hdr)) != 0) return -1;
+    if (save_basic && stream_sdram_to_flash(ROM_BASIC_PHYS_WORD, FLASH_SLOT_PROFILES,
+                                            base + PROF_BASIC_OFF, ROM_BASIC_BYTES) != 0) {
         return -1;
     }
-    if (save_os && stream_sdram_to_flash(ROM_OS_PHYS_WORD, slot,
-                                         PROF_OS_OFF, ROM_OS_BYTES) != 0) {
+    if (save_os && stream_sdram_to_flash(ROM_OS_PHYS_WORD, FLASH_SLOT_PROFILES,
+                                         base + PROF_OS_OFF, ROM_OS_BYTES) != 0) {
         return -1;
+    }
+    s_slot_valid[idx] = 1;
+
+    /* Restore sibling profiles from SDRAM */
+    for (int p = PROFILE_MIN; p <= PROFILE_MAX; p++) {
+        if (p == profile) continue;
+        if (staged[p - 1]) {
+            if (restore_staged_profile_to_flash(p, staged_flags[p - 1]) != 0) return -1;
+            s_slot_valid[p - 1] = 1;
+        } else {
+            s_slot_valid[p - 1] = 0;
+        }
     }
 
     if (s_freezer_loaded && s_freezer_dirty) {
         (void)save_freezer_to_flash();
     }
 
-    s_slot_valid[idx] = 1;
     s_active_profile = profile;
     log_printf("profile: saved P%d to flash (flags=%02X)\r\n",
                profile, (unsigned)hdr.flags);
@@ -861,25 +948,62 @@ int profile_flash_pack_file(struct SimpleFile *f)
         return -1;
     }
 
-    uint8_t slot_present[FLASH_SLOT_COUNT];
-    uint32_t slot_flags[FLASH_SLOT_COUNT];
-    memset(slot_present, 0, sizeof(slot_present));
-    memset(slot_flags, 0, sizeof(slot_flags));
+    uint8_t  prof_present[PROFILE_COUNT];
+    uint32_t prof_flags[PROFILE_COUNT];
+    int      any_prof = 0;
+    int      freezer_present = 0;
+    memset(prof_present, 0, sizeof(prof_present));
+    memset(prof_flags, 0, sizeof(prof_flags));
 
-    /* Pass 1: verify EVERY non-empty slot's magic, version, and CRC32 before
-     * erasing a single STM32 flash sector. */
-    for (int slot = 0; slot < FLASH_SLOT_COUNT; slot++) {
-        uint32_t base = (uint32_t)slot * PROFILE_PACK_SLOT_BYTES;
+    /* Pass 1: verify EVERY non-empty profile sub-slot (0x00000..0x1FFFF) and
+     * Freezer slot (0x20000..0x3FFFF) BEFORE erasing any STM32 flash sector. */
+    for (int p = PROFILE_MIN; p <= PROFILE_MAX; p++) {
+        uint32_t base = profile_subslot_off(p);
         uint8_t hdr_raw[FLASH_HDR_BYTES];
         if (file_read_exact_at(f, base, hdr_raw, FLASH_HDR_BYTES) != 0) return -1;
 
         uint32_t magic = 0u;
         memcpy(&magic, hdr_raw, 4u);
         if (magic == 0xFFFFFFFFu) {
-            continue; /* blank slot: leave existing flash untouched */
+            continue; /* blank sub-slot: preserve existing flash profile */
         }
 
-        if (slot == FLASH_SLOT_FREEZER) {
+        struct profile_flash_hdr phdr;
+        memcpy(&phdr, hdr_raw, sizeof(phdr));
+        if (phdr.magic != PROFILE_MAGIC || phdr.version != PROFILE_VERSION) {
+            log_printf("profile: pack bad P%d header magic=%08lX\r\n",
+                       p, (unsigned long)phdr.magic);
+            return -1;
+        }
+        uint32_t crc = crc32_init();
+        crc = crc32_update(crc, hdr_raw + 16u, FLASH_HDR_BYTES - 16u);
+        if (phdr.flags & PROF_FLAG_HAS_BASIC) {
+            if (crc_file_range(f, base + PROF_BASIC_OFF, ROM_BASIC_BYTES, &crc) != 0) {
+                return -1;
+            }
+        }
+        if (phdr.flags & PROF_FLAG_HAS_OS) {
+            if (crc_file_range(f, base + PROF_OS_OFF, ROM_OS_BYTES, &crc) != 0) {
+                return -1;
+            }
+        }
+        if (crc32_final(crc) != phdr.crc32) {
+            log_printf("profile: pack P%d CRC mismatch\r\n", p);
+            return -1;
+        }
+        prof_present[p - 1] = 1u;
+        prof_flags[p - 1]   = phdr.flags;
+        any_prof = 1;
+    }
+
+    {
+        uint32_t base = PROFILE_PACK_FREEZER_OFF;
+        uint8_t hdr_raw[FLASH_HDR_BYTES];
+        if (file_read_exact_at(f, base, hdr_raw, FLASH_HDR_BYTES) != 0) return -1;
+
+        uint32_t magic = 0u;
+        memcpy(&magic, hdr_raw, 4u);
+        if (magic != 0xFFFFFFFFu) {
             struct freezer_flash_hdr fhdr;
             memcpy(&fhdr, hdr_raw, sizeof(fhdr));
             if (fhdr.magic != FREEZER_MAGIC || fhdr.version != FREEZER_VERSION ||
@@ -897,76 +1021,85 @@ int profile_flash_pack_file(struct SimpleFile *f)
                 log_puts("profile: pack freezer CRC mismatch\r\n");
                 return -1;
             }
-            slot_present[slot] = 1u;
-        } else {
-            struct profile_flash_hdr phdr;
-            memcpy(&phdr, hdr_raw, sizeof(phdr));
-            if (phdr.magic != PROFILE_MAGIC || phdr.version != PROFILE_VERSION) {
-                log_printf("profile: pack bad P%d header magic=%08lX\r\n",
-                           slot, (unsigned long)phdr.magic);
-                return -1;
-            }
-            uint32_t crc = crc32_init();
-            crc = crc32_update(crc, hdr_raw + 16u, FLASH_HDR_BYTES - 16u);
-            if (phdr.flags & PROF_FLAG_HAS_BASIC) {
-                if (crc_file_range(f, base + PROF_BASIC_OFF, ROM_BASIC_BYTES, &crc) != 0) {
-                    return -1;
-                }
-            }
-            if (phdr.flags & PROF_FLAG_HAS_OS) {
-                if (crc_file_range(f, base + PROF_OS_OFF, ROM_OS_BYTES, &crc) != 0) {
-                    return -1;
-                }
-            }
-            if (crc32_final(crc) != phdr.crc32) {
-                log_printf("profile: pack P%d CRC mismatch\r\n", slot);
-                return -1;
-            }
-            slot_present[slot] = 1u;
-            slot_flags[slot]   = phdr.flags;
+            freezer_present = 1;
         }
     }
 
-    /* Pass 2: erase and program only the verified non-empty slots (and only
-     * their active header/ROM bytes, skipping trailing 0xFF padding). */
+    /* Pass 2: erase and program only verified non-empty slots. For Sector 6
+     * (Profiles 1..4), stage any untouched existing profiles to SDRAM first. */
     int flashed = 0;
-    for (int slot = 0; slot < FLASH_SLOT_COUNT; slot++) {
-        if (!slot_present[slot]) continue;
-        uint32_t base = (uint32_t)slot * PROFILE_PACK_SLOT_BYTES;
-        if (slot >= FLASH_SLOT_PROFILE_1) {
-            s_slot_valid[slot - FLASH_SLOT_PROFILE_1] = -1;
+    if (any_prof) {
+        uint8_t  staged[PROFILE_COUNT];
+        uint32_t staged_flags[PROFILE_COUNT];
+        memset(staged, 0, sizeof(staged));
+        memset(staged_flags, 0, sizeof(staged_flags));
+
+        for (int p = PROFILE_MIN; p <= PROFILE_MAX; p++) {
+            if (prof_present[p - 1]) continue;
+            int rc = stage_profile_to_sdram(p, &staged_flags[p - 1]);
+            if (rc < 0) return -1;
+            if (rc > 0) staged[p - 1] = 1u;
         }
-        if (platform_flash_erase(slot) != 0) {
-            log_printf("profile: pack erase failed on slot %d\r\n", slot);
+
+        profile_invalidate_slot_cache();
+        if (platform_flash_erase(FLASH_SLOT_PROFILES) != 0) {
+            log_puts("profile: pack erase failed on profiles sector\r\n");
             return -1;
         }
-        if (stream_file_to_flash(f, base, slot, 0u, FLASH_HDR_BYTES) != 0) return -1;
-        if (slot == FLASH_SLOT_FREEZER) {
-            if (stream_file_to_flash(f, base + FREEZER_DATA_OFF, slot,
-                                     FREEZER_DATA_OFF, ROM_FREEZER_BYTES) != 0) {
-                return -1;
-            }
-        } else {
-            if (slot_flags[slot] & PROF_FLAG_HAS_BASIC) {
-                if (stream_file_to_flash(f, base + PROF_BASIC_OFF, slot,
-                                         PROF_BASIC_OFF, ROM_BASIC_BYTES) != 0) {
+
+        for (int p = PROFILE_MIN; p <= PROFILE_MAX; p++) {
+            uint32_t base = profile_subslot_off(p);
+            if (prof_present[p - 1]) {
+                if (stream_file_to_flash(f, base, FLASH_SLOT_PROFILES,
+                                         base, FLASH_HDR_BYTES) != 0) {
                     return -1;
                 }
-            }
-            if (slot_flags[slot] & PROF_FLAG_HAS_OS) {
-                if (stream_file_to_flash(f, base + PROF_OS_OFF, slot,
-                                         PROF_OS_OFF, ROM_OS_BYTES) != 0) {
+                if (prof_flags[p - 1] & PROF_FLAG_HAS_BASIC) {
+                    if (stream_file_to_flash(f, base + PROF_BASIC_OFF,
+                                             FLASH_SLOT_PROFILES,
+                                             base + PROF_BASIC_OFF,
+                                             ROM_BASIC_BYTES) != 0) {
+                        return -1;
+                    }
+                }
+                if (prof_flags[p - 1] & PROF_FLAG_HAS_OS) {
+                    if (stream_file_to_flash(f, base + PROF_OS_OFF,
+                                             FLASH_SLOT_PROFILES,
+                                             base + PROF_OS_OFF,
+                                             ROM_OS_BYTES) != 0) {
+                        return -1;
+                    }
+                }
+                s_slot_valid[p - 1] = 1;
+                flashed++;
+            } else if (staged[p - 1]) {
+                if (restore_staged_profile_to_flash(p, staged_flags[p - 1]) != 0) {
                     return -1;
                 }
+                s_slot_valid[p - 1] = 1;
+            } else {
+                s_slot_valid[p - 1] = 0;
             }
-            s_slot_valid[slot - FLASH_SLOT_PROFILE_1] = 1;
         }
-        flashed++;
     }
 
-    if (slot_present[FLASH_SLOT_FREEZER]) {
+    if (freezer_present) {
+        uint32_t base = PROFILE_PACK_FREEZER_OFF;
+        if (platform_flash_erase(FLASH_SLOT_FREEZER) != 0) {
+            log_puts("profile: pack erase failed on freezer sector\r\n");
+            return -1;
+        }
+        if (stream_file_to_flash(f, base, FLASH_SLOT_FREEZER,
+                                 0u, FLASH_HDR_BYTES) != 0) {
+            return -1;
+        }
+        if (stream_file_to_flash(f, base + FREEZER_DATA_OFF, FLASH_SLOT_FREEZER,
+                                 FREEZER_DATA_OFF, ROM_FREEZER_BYTES) != 0) {
+            return -1;
+        }
         s_freezer_loaded = 0;
         s_freezer_dirty  = 0;
+        flashed++;
     }
 
     log_printf("profile: flashed %d slot(s) from pack\r\n", flashed);

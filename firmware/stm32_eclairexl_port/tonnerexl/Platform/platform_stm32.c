@@ -84,14 +84,11 @@ void platform_esp_uart_write(const char *str)
     HAL_UART_Transmit(&huart6, (uint8_t *)str, (uint16_t)len, 50u);
 }
 
-/* STM32F407ZG internal flash Sectors 7..11 (each 128 KB):
- *   slot 0 -> Sector  7 (0x08060000) : Turbo Freezer ROM
- *   slot 1 -> Sector  8 (0x08080000) : Profile 1
- *   slot 2 -> Sector  9 (0x080A0000) : Profile 2
- *   slot 3 -> Sector 10 (0x080C0000) : Profile 3
- *   slot 4 -> Sector 11 (0x080E0000) : Profile 4 */
+/* STM32F407ZET6 (512 KB) internal flash Sectors 6..7 (each 128 KB):
+ *   slot 0 -> Sector 6 (0x08040000) : Profiles 1..4 (4 x 32 KB sub-slots)
+ *   slot 1 -> Sector 7 (0x08060000) : Shared 64 KB Turbo Freezer ROM */
 #define STM32_FLASH_SLOT_BYTES (128u * 1024u)
-#define STM32_FLASH_SLOT_BASE  0x08060000u
+#define STM32_FLASH_SLOT_BASE  0x08040000u
 
 static uint32_t flash_slot_addr(int slot)
 {
@@ -125,7 +122,7 @@ int platform_flash_erase(int slot)
     memset(&er, 0, sizeof(er));
     er.TypeErase    = FLASH_TYPEERASE_SECTORS;
     er.VoltageRange = FLASH_VOLTAGE_RANGE_3; /* 2.7V..3.6V -> 32-bit parallelism */
-    er.Sector       = (uint32_t)(FLASH_SECTOR_7 + (uint32_t)slot);
+    er.Sector       = (uint32_t)(FLASH_SECTOR_6 + (uint32_t)slot);
     er.NbSectors    = 1u;
 
     uint32_t sector_err = 0u;

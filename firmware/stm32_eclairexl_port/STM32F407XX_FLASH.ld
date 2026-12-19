@@ -53,15 +53,15 @@
 ENTRY(Reset_Handler)
 
 /* Specify the memory areas.
- * STM32F407ZG has 1024K internal flash (Sectors 0..11):
- *   Sectors 0..6  (0x08000000, 384K): firmware image
- *   Sector  7     (0x08060000, 128K): Turbo Freezer ROM (64K + header)
- *   Sectors 8..11 (0x08080000, 512K): Profiles 1..4 (settings + BASIC + OS ROM) */
+ * STM32F407ZET6 has 512K internal flash (Sectors 0..7):
+ *   Sectors 0..5 (0x08000000, 256K): firmware image
+ *   Sector  6    (0x08040000, 128K): Profiles 1..4 (4 x 32K sub-slots: settings + BASIC + OS ROM)
+ *   Sector  7    (0x08060000, 128K): Shared 64K Turbo Freezer ROM (+ header) */
 MEMORY
 {
 RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 128K
 CCMRAM (xrw)      : ORIGIN = 0x10000000, LENGTH = 64K
-FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 384K
+FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 256K
 }
 
 /* Highest address of the user mode stack */
@@ -153,15 +153,10 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH
 
-  _siccmram = LOADADDR(.ccmram);
-
-  /* CCM-RAM section
-  *
-  * IMPORTANT NOTE!
-  * If initialized variables will be placed in this section,
-  * the startup code needs to be modified to copy the init-values.
-  */
-  .ccmram :
+  /* CCM-RAM section (NOLOAD: holds uninitialized pools such as USBX 64 KB
+   * byte pool; startup_stm32f407xx.s does not copy initializers to CCMRAM, so
+   * keeping AT> FLASH previously wasted 64 KB of flash on zero bytes). */
+  .ccmram (NOLOAD) :
   {
     . = ALIGN(4);
     _sccmram = .;       /* create a global symbol at ccmram start */
@@ -170,7 +165,7 @@ SECTIONS
 
     . = ALIGN(4);
     _eccmram = .;       /* create a global symbol at ccmram end */
-  } >CCMRAM AT> FLASH
+  } >CCMRAM
 
   /* used by the startup to initialize data */
   _sidata = LOADADDR(.data);
