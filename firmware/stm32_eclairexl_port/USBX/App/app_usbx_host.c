@@ -155,11 +155,18 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
     /* Board 0.61: second host controller, OTG_HS through the USB3300 ULPI
      * PHY. SW2 decides whether it is on the rear port or the internal hub,
      * so both controllers are always hosts and a device works on either. */
-    s = ux_host_stack_hcd_register(_ux_system_host_hcd_stm32_name,
-                                   _ux_hcd_stm32_initialize,
-                                   USB_OTG_HS_PERIPH_BASE,
-                                   (ULONG)&hhcd_USB_OTG_HS);
-    if (s != UX_SUCCESS) return UX_ERROR;
+    if (board_usb_hs_ok) {
+        s = ux_host_stack_hcd_register(_ux_system_host_hcd_stm32_name,
+                                       _ux_hcd_stm32_initialize,
+                                       USB_OTG_HS_PERIPH_BASE,
+                                       (ULONG)&hhcd_USB_OTG_HS);
+        if (s != UX_SUCCESS) {
+            log_printf("USB: HS HCD register failed (%u), FS only\r\n", (unsigned)s);
+            board_usb_hs_ok = 0;
+        }
+    } else {
+        log_printf("USB: HS (ULPI) init failed - no PHY clock? FS only\r\n");
+    }
 #endif
 
     {
@@ -178,8 +185,10 @@ UINT MX_USBX_Host_Init(VOID *memory_ptr)
     log_printf("USB: host HCD start\r\n");
     HAL_HCD_Start(&hhcd_USB_OTG_FS);
 #if BOARD_HAS_USB_HS
-    log_printf("USB: HS (ULPI) host HCD start\r\n");
-    HAL_HCD_Start(&hhcd_USB_OTG_HS);
+    if (board_usb_hs_ok) {
+        log_printf("USB: HS (ULPI) host HCD start\r\n");
+        HAL_HCD_Start(&hhcd_USB_OTG_HS);
+    }
 #endif
   }
 

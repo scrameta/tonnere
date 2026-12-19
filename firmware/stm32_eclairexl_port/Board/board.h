@@ -68,6 +68,9 @@ extern DMA_HandleTypeDef  hdma_adc1;
 extern DMA_HandleTypeDef  hdma_paddle;
 #if BOARD_HAS_USB_HS
 extern HCD_HandleTypeDef  hhcd_USB_OTG_HS;
+/* 1 once HAL_HCD_Init succeeded for OTG_HS. If the ULPI PHY gives no clock
+ * the core reset times out; that must not stop the board from booting. */
+extern volatile int board_usb_hs_ok;
 #endif
 
 /* Called from main() USER CODE SysInit, before MX_GPIO_Init. */
