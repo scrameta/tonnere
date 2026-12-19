@@ -291,6 +291,42 @@ static void usb_error_cb(UINT system_level, UINT system_context, UINT error_code
 extern int transfer_complete_count;
 extern volatile int tc_last_completion_code;
 
+/* Root-port error recovery. The OTG core disables its root port on a port
+ * babble/transaction error while the device stays connected (seen on OTG_HS
+ * with the USB2514 hub when devices are moved between hub ports: HPRT went
+ * 0x1005 -> 0x1401). Neither HAL nor the ST USBX glue handles that, so every
+ * later transfer sat until the control timeout. Report the root device as
+ * disconnected, then (from the diag thread, after the glue's debounce) as
+ * connected again, so USBX resets the port and re-enumerates the hub and
+ * everything behind it. Runs in the OTG IRQ. */
+static HCD_HandleTypeDef *volatile usb_recover_hcd[2];
+static volatile ULONG usb_recover_count;
+
+void HAL_HCD_PortDisabled_Callback(HCD_HandleTypeDef *hhcd)
+{
+    uint32_t hprt = *(volatile uint32_t *)((uint32_t)hhcd->Instance + USB_OTG_HOST_PORT_BASE);
+    if ((hprt & USB_OTG_HPRT_PCSTS) == 0u)
+        return;                              /* real unplug: disconnect handles it */
+    usb_recover_hcd[(hhcd->Instance == USB_OTG_FS) ? 0 : 1] = hhcd;
+    usb_recover_count++;
+    HAL_HCD_Disconnect_Callback(hhcd);
+}
+
+static void usb_recover_poll(void)
+{
+    for (int c = 0; c < 2; c++) {
+        HCD_HandleTypeDef *h = usb_recover_hcd[c];
+        if (h == NULL)
+            continue;
+        usb_recover_hcd[c] = NULL;
+        uint32_t hprt = *(volatile uint32_t *)((uint32_t)h->Instance + USB_OTG_HOST_PORT_BASE);
+        log_printf("USB: %s root port disabled by an error (hprt=%08lX, #%lu); re-enumerating\r\n",
+                   c ? "HS" : "FS", hprt, usb_recover_count);
+        if (hprt & USB_OTG_HPRT_PCSTS)
+            HAL_HCD_Connect_Callback(h);
+    }
+}
+
 static void usb_diag_thread_entry(ULONG arg)
 {
     (void)arg;
@@ -302,6 +338,7 @@ static void usb_diag_thread_entry(ULONG arg)
     for (ULONG tick = 0;; tick++) {
         tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 2u);
         board_hang_beat++;
+        usb_recover_poll();
 
         while (err_tail != usb_err_head) {
             if (usb_err_head - err_tail > USB_ERR_RING)
