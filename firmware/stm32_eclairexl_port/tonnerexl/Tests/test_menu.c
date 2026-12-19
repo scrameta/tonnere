@@ -433,6 +433,14 @@ static void test_hotkey_freezes(void)
 
 /* ---- Step (ii): machine_config, cartridge loader, full menus ---- */
 
+static int s_hold_calls, s_hold_saw_reset;
+
+static int hold_three_polls(void)
+{
+    if ((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) == 0u) s_hold_saw_reset = 0;
+    return ++s_hold_calls <= 3;
+}
+
 static void test_machine_config_and_reboot(void)
 {
     CHECK(fpga_bus_init() == FPGA_OK);
@@ -490,6 +498,15 @@ static void test_machine_config_and_reboot(void)
     machine_reboot(MACHINE_REBOOT_COLD);
     CHECK(fpga_atari_read8(0x0080, &v) == FPGA_OK);
     CHECK_EQ_U32(v, 0x00u);
+
+    /* Cold reboot with a hold: the 6502 stays in reset while the key is held,
+     * so Option pressed meanwhile is seen at cold start; released after. */
+    s_hold_calls = 0;
+    s_hold_saw_reset = 1;
+    machine_reboot_hold(MACHINE_REBOOT_COLD, hold_three_polls);
+    CHECK_EQ_U32((uint32_t)s_hold_calls, 4u);
+    CHECK(s_hold_saw_reset);
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_RESET_BIT)) == 0u);
 }
 
 static void write_car_file(const char *path, uint8_t carttype, uint32_t payload_bytes,

@@ -125,6 +125,12 @@ void     machine_set_debug_ctrl(uint8_t data, int rd, int wr, int match);
  * (uses short tx_thread_sleep for the reset pulse). */
 void machine_reboot(int mode);
 
+/* As machine_reboot(), but for a cold reboot keeps the 6502 in reset while
+ * hold() returns non-zero, then for a short settle time, like holding the
+ * RESET key. Console keys pressed by then (e.g. Option) are seen by the OS
+ * cold start. hold may be NULL. */
+void machine_reboot_hold(int mode, int (*hold)(void));
+
 #ifdef __cplusplus
 }
 #endif

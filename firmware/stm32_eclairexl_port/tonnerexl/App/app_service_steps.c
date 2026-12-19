@@ -150,6 +150,12 @@ void usbin_service_step(void) {
  */
 static volatile int s_menu_request;  /* 0 none, 1 F11 devices, 2 F12 settings, 3 F10 cold boot */
 static volatile int s_menu_active;   /* 1 while a menu/selector owns screen */
+static volatile int s_f10_held;      /* F10 (or Xbox LT+RT / LT+R3) still down */
+
+static int f10_held(void)
+{
+    return s_f10_held != 0;
+}
 
 int menu_is_active(void)
 {
@@ -165,6 +171,7 @@ void menu_set_active_for_test(int active)
 
 void menu_hotkey(int which, int pressed)
 {
+    if (which == 3) s_f10_held = pressed ? 1 : 0;
     if (!pressed) return;
     if (s_menu_active) {
         /* Pressing F11/F12 while a menu is already open closes it cleanly
@@ -189,7 +196,12 @@ static void menu_run(int request)
     int rc;
 
     if (request == 3) {
-        machine_reboot(MACHINE_REBOOT_COLD);
+        /* Hold the 6502 in reset until the cold-boot key/combo is released,
+         * like holding RESET on a real machine. Whatever console keys are
+         * down when it is let go (e.g. one Xbox trigger kept held = Option)
+         * are seen by the OS cold start; a pulse here would be over long
+         * before a person could change what they are holding. */
+        machine_reboot_hold(MACHINE_REBOOT_COLD, f10_held);
         return;
     }
 

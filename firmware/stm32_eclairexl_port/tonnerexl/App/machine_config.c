@@ -418,6 +418,15 @@ void machine_set_debug_ctrl(uint8_t data, int rd, int wr, int match)
 
 void machine_reboot(int mode)
 {
+    machine_reboot_hold(mode, NULL);
+}
+
+/* After the reboot key is let go, stay in reset this long so the user can
+ * still be holding (or just have let go of) Option when the OS samples it. */
+#define MACHINE_REBOOT_SETTLE_TICKS ((TX_TIMER_TICKS_PER_SECOND * 15u) / 100u)
+
+void machine_reboot_hold(int mode, int (*hold)(void))
+{
     log_printf("machine: %s reboot\r\n", mode ? "cold" : "warm");
     fpga_core_set_pause(1);
     if (mode != MACHINE_REBOOT_WARM) {
@@ -437,6 +446,10 @@ void machine_reboot(int mode)
         fpga_core_set_cold_reset(1);
         fpga_core_set_reset(1);
         tx_thread_sleep(2);
+        if (hold) {
+            while (hold()) tx_thread_sleep(1);
+            tx_thread_sleep(MACHINE_REBOOT_SETTLE_TICKS ? MACHINE_REBOOT_SETTLE_TICKS : 1u);
+        }
         fpga_core_set_reset(0);
         fpga_core_set_cold_reset(0);
     } else {
