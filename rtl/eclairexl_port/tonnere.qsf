@@ -443,7 +443,36 @@ set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to SIO_MOTOR
 
 
 
-
+set_global_assignment -name VHDL_FILE a8core/pokeymax/pokeymax.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/audiotypes.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/dc_blocker.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/pokey_mixer_mux.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/mixer.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid_data.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sample/top.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sample/channel.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sample/adpcm.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/amplitudeModulator.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/envelope_tapmatch.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/envelope.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/f_distortion_mux.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/f_distortion.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/filter.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/oscillator.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/postFilterSum.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/preFilterSum.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/top.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/sid/wavegen.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/psg/envelope.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/psg/freqdiv.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/psg/mixer.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/psg/noise.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/psg/top.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/psg/volume_profile.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax/psg/volume.vhdl
+set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe.vhdl
+set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe_blitter.vhdl
+set_global_assignment -name VHDL_FILE bram.vhdl
 set_global_assignment -name VHDL_FILE sram.vhdl
 set_global_assignment -name QIP_FILE components/fifo_cyclone10LP/fifo_transmit.qip
 set_global_assignment -name SOURCE_FILE components/fifo_cyclone10LP/fifo_transmit.cmp
@@ -468,13 +497,14 @@ set_global_assignment -name VHDL_FILE a8core/pokey.vhdl
 set_global_assignment -name VHDL_FILE a8core/cpu.vhd
 set_global_assignment -name VHDL_FILE a8core/atari5200core.vhd
 set_global_assignment -name VHDL_FILE a8core/wide_delay_line.vhdl
-set_global_assignment -name VHDL_FILE a8core/pokey_mixer_mux.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokey_mixer_mux_old.vhdl
 set_global_assignment -name VHDL_FILE a8core/pokey_mixer.vhdl
 set_global_assignment -name VHDL_FILE a8core/pia.vhdl
 set_global_assignment -name VHDL_FILE a8core/atari800core_simple_sdram.vhd
 set_global_assignment -name VHDL_FILE a8core/simple_counter.vhdl
 set_global_assignment -name VHDL_FILE a8core/reg_file.vhdl
 set_global_assignment -name VHDL_FILE a8core/pokey_countdown_timer.vhdl
+set_global_assignment -name VHDL_FILE a8core/gtia_priority_store.vhdl
 set_global_assignment -name VHDL_FILE a8core/gtia_priority.vhdl
 set_global_assignment -name VHDL_FILE a8core/gtia_player.vhdl
 set_global_assignment -name VHDL_FILE a8core/antic_counter.vhdl
