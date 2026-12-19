@@ -59,24 +59,6 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define SD_DETECT_Pin GPIO_PIN_13
 #define SD_DETECT_GPIO_Port GPIOC
-#define GPIO1_Pin GPIO_PIN_6
-#define GPIO1_GPIO_Port GPIOF
-#define GPIO2_Pin GPIO_PIN_7
-#define GPIO2_GPIO_Port GPIOF
-#define GPIO3_Pin GPIO_PIN_8
-#define GPIO3_GPIO_Port GPIOF
-#define GPIO4_Pin GPIO_PIN_9
-#define GPIO4_GPIO_Port GPIOF
-#define GPIO5_Pin GPIO_PIN_10
-#define GPIO5_GPIO_Port GPIOF
-#define STM_I2CRESET_Pin GPIO_PIN_5
-#define STM_I2CRESET_GPIO_Port GPIOC
-#define USART_CK_Pin GPIO_PIN_12
-#define USART_CK_GPIO_Port GPIOB
-#define USART_CTS_Pin GPIO_PIN_13
-#define USART_CTS_GPIO_Port GPIOB
-#define USART_RTS_Pin GPIO_PIN_14
-#define USART_RTS_GPIO_Port GPIOB
 #define ESP_BOOT_Pin GPIO_PIN_6
 #define ESP_BOOT_GPIO_Port GPIOG
 #define ESP_EN_Pin GPIO_PIN_7
@@ -100,6 +82,9 @@ void Error_Handler(void);
 #define SPI_CS2_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
+/* Board-revision pins and peripherals (BOARD_REV 51 / 61): I2C reset,
+ * debug UART, ADCs, USB HS. Kept out of CubeMX so one .ioc serves both boards. */
+#include "board.h"
 
 /* USER CODE END Private defines */
 

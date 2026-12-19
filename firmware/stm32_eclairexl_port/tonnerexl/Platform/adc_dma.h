@@ -6,7 +6,8 @@
  * normal path; the FPGA does the paddle threshold compare and latches audio.
  * See docs/stm32f407_paddle_adc_dma_fsmc.md and docs/fpga_interface.md §3.
  *
- *   Paddle:  ADC2, 8-rank continuous scan, DMA very-high, dest PADDLE_ADC0..7.
+ *   Paddle:  ADC2 (board 0.51) / ADC3 (0.61), 16-rank continuous scan with
+ *            dummy ranks, DMA very-high, dest PADDLE_ADC0..15.
  *   Audio:   ADC1, 4-rank timer-triggered scan (~44.1 kHz), DMA high,
  *            dest AUDIO_ADC0..3, CONT=0.
  *

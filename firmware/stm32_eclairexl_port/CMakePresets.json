@@ -6,7 +6,7 @@
             "hidden": true,
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build/${presetName}",
-		    "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake",
+            "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake",
             "cacheVariables": {
                 "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake"
             }
@@ -24,6 +24,34 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
+        },
+        {
+            "name": "Debug-0.51",
+            "inherits": "Debug",
+            "cacheVariables": {
+                "TONNERE_BOARD": "0.51"
+            }
+        },
+        {
+            "name": "Release-0.51",
+            "inherits": "Release",
+            "cacheVariables": {
+                "TONNERE_BOARD": "0.51"
+            }
+        },
+        {
+            "name": "Debug-0.61",
+            "inherits": "Debug",
+            "cacheVariables": {
+                "TONNERE_BOARD": "0.61"
+            }
+        },
+        {
+            "name": "Release-0.61",
+            "inherits": "Release",
+            "cacheVariables": {
+                "TONNERE_BOARD": "0.61"
+            }
         }
     ],
     "buildPresets": [
@@ -34,6 +62,22 @@
         {
             "name": "Release",
             "configurePreset": "Release"
+        },
+        {
+            "name": "Debug-0.51",
+            "configurePreset": "Debug-0.51"
+        },
+        {
+            "name": "Release-0.51",
+            "configurePreset": "Release-0.51"
+        },
+        {
+            "name": "Debug-0.61",
+            "configurePreset": "Debug-0.61"
+        },
+        {
+            "name": "Release-0.61",
+            "configurePreset": "Release-0.61"
         }
     ]
 }
