@@ -270,12 +270,17 @@ set_location_assignment PIN_T12 -to SRAM2_LB_N
 set_location_assignment PIN_AB13 -to SRAM2_OE_N
 set_location_assignment PIN_W14 -to SRAM2_UB_N
 set_location_assignment PIN_AA16 -to SRAM2_W_N
-set_location_assignment PIN_B1 -to VDAC_B[0]
-set_location_assignment PIN_B2 -to VDAC_B[1]
-set_location_assignment PIN_C3 -to VDAC_B[2]
-set_location_assignment PIN_C4 -to VDAC_B[3]
-set_location_assignment PIN_D2 -to VDAC_B[4]
-set_location_assignment PIN_E4 -to VDAC_B[5]
+# VDAC red/blue: the schematic nets are named the wrong way round. Nets
+# /FPGA/VDAC.R0-R5 (G3 F2 F1 J3 H2 H1) build the ladder that feeds U24 CH1 ->
+# R48 -> AVID.B -> VGA pin 3 (blue), and VDAC.B0-B5 (B1 B2 C3 C4 D2 E4) feed
+# CH3 -> R50 -> AVID.R -> VGA pin 1 (red). The assignments below follow the
+# VGA connector, not the net names. Bit order within each channel is as named.
+set_location_assignment PIN_B1 -to VDAC_R[0]
+set_location_assignment PIN_B2 -to VDAC_R[1]
+set_location_assignment PIN_C3 -to VDAC_R[2]
+set_location_assignment PIN_C4 -to VDAC_R[3]
+set_location_assignment PIN_D2 -to VDAC_R[4]
+set_location_assignment PIN_E4 -to VDAC_R[5]
 set_location_assignment PIN_E1 -to VDAC_G[0]
 set_location_assignment PIN_E3 -to VDAC_G[1]
 set_location_assignment PIN_G4 -to VDAC_G[2]
@@ -283,10 +288,10 @@ set_location_assignment PIN_G5 -to VDAC_G[3]
 set_location_assignment PIN_H6 -to VDAC_G[4]
 set_location_assignment PIN_H5 -to VDAC_G[5]
 set_location_assignment PIN_R2 -to VDAC_HSYNC
-set_location_assignment PIN_G3 -to VDAC_R[0]
-set_location_assignment PIN_F2 -to VDAC_R[1]
-set_location_assignment PIN_F1 -to VDAC_R[2]
-set_location_assignment PIN_J3 -to VDAC_R[3]
-set_location_assignment PIN_H2 -to VDAC_R[4]
-set_location_assignment PIN_H1 -to VDAC_R[5]
+set_location_assignment PIN_G3 -to VDAC_B[0]
+set_location_assignment PIN_F2 -to VDAC_B[1]
+set_location_assignment PIN_F1 -to VDAC_B[2]
+set_location_assignment PIN_J3 -to VDAC_B[3]
+set_location_assignment PIN_H2 -to VDAC_B[4]
+set_location_assignment PIN_H1 -to VDAC_B[5]
 set_location_assignment PIN_R1 -to VDAC_VSYNC
