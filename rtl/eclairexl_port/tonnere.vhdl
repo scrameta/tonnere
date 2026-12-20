@@ -490,7 +490,7 @@ architecture vhdl of tonnere is
   signal DAC_HSYNC : std_logic;
   signal HDMI_TMDS_H : std_logic_vector(7 downto 0);
   signal HDMI_TMDS_L : std_logic_vector(7 downto 0);
-  signal VDAC_LSB_MODE : std_logic_vector(1 downto 0);
+  signal VDAC_LSB_MODE : std_logic_vector(2 downto 0);
 
   -- AUDIO
   signal AUDIO_L_PCM : std_logic_vector(15 downto 0);
@@ -1404,15 +1404,15 @@ PORTA_gen:
     DAC_HSYNC <= VGA_HSYNC;
     HDMI_TMDS_H <= TMDS_H;
     HDMI_TMDS_L <= TMDS_L;
-    VDAC_LSB_MODE <= "00";
+    VDAC_LSB_MODE <= "000";
   end generate;
 
   gen_video_test : if VIDEO_TEST /= 0 generate
     -- The menu's video output setting picks what the 0.61 pattern pin
     -- VDAC_x(0) does, without changing the pixel clock:
-    --   000 normal, 001 held low, 010 pattern of 7-lsbs, 011 held high,
-    --   1xx normal.
-    VDAC_LSB_MODE <= video_mode(1 downto 0) when video_mode(2) = '0' else "00";
+    --   000 normal (ones left-aligned), 001 held low, 010 pattern of 7-lsbs,
+    --   011 held high, 100 ones centred, 101 ones spread evenly, 11x normal.
+    VDAC_LSB_MODE <= video_mode;
 
     video_test : entity work.video_test_source
       generic map (

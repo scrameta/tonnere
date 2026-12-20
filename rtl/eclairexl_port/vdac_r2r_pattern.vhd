@@ -42,9 +42,11 @@ entity vdac_r2r_pattern is
         in_b        : in  std_logic_vector(7 downto 0);
         in_blank_n  : in  std_logic;
         -- Test only, quasi-static (synchronised here). What dac_x(0) does:
-        --   "00" normal 3-bit pattern     "01" held low
-        --   "10" pattern of 7 - lsbs      "11" held high
-        lsb_mode    : in  std_logic_vector(1 downto 0) := "00";
+        --   000 normal: ones left-aligned in the pixel   001 held low
+        --   010 normal pattern of 7 - lsbs               011 held high
+        --   100 ones centred in the pixel                101 ones spread evenly
+        --   others normal
+        lsb_mode    : in  std_logic_vector(2 downto 0) := "000";
         dac_r       : out std_logic_vector(5 downto 0);
         dac_g       : out std_logic_vector(5 downto 0);
         dac_b       : out std_logic_vector(5 downto 0)
@@ -65,6 +67,36 @@ architecture rtl of vdac_r2r_pattern is
     constant PH_EDGE : integer := 8;
 
     subtype t_lvl is std_logic_vector(2 downto 0);
+    -- k+1 ones centred on half-bit 4
+    function lvl_to_sym9_centre(l : t_lvl) return std_logic_vector is
+    begin
+        case l is
+            when "000"  => return "000010000";
+            when "001"  => return "000110000";
+            when "010"  => return "000111000";
+            when "011"  => return "001111000";
+            when "100"  => return "001111100";
+            when "101"  => return "011111100";
+            when "110"  => return "011111110";
+            when others => return "111111110";
+        end case;
+    end function;
+
+    -- k+1 ones spread evenly (Bresenham), most energy at high frequency
+    function lvl_to_sym9_spread(l : t_lvl) return std_logic_vector is
+    begin
+        case l is
+            when "000"  => return "100000000";
+            when "001"  => return "100010000";
+            when "010"  => return "100100100";
+            when "011"  => return "101010100";
+            when "100"  => return "110101010";
+            when "101"  => return "110110110";
+            when "110"  => return "111101110";
+            when others => return "111111110";
+        end case;
+    end function;
+
     function lvl_to_sym9(l : t_lvl) return std_logic_vector is
     begin
         case l is
@@ -89,8 +121,8 @@ architecture rtl of vdac_r2r_pattern is
     signal locked_reg     : std_logic := '0';
     signal pix_a_reg      : std_logic_vector(23 downto 0) := (others => '0');
     signal pix_b_reg      : std_logic_vector(23 downto 0) := (others => '0');
-    signal mode_sync      : std_logic_vector(3 downto 0) := (others => '0');
-    signal mode_reg       : std_logic_vector(1 downto 0) := (others => '0');
+    signal mode_sync      : std_logic_vector(5 downto 0) := (others => '0');
+    signal mode_reg       : std_logic_vector(2 downto 0) := (others => '0');
 
     signal out_h_reg      : std_logic_vector(17 downto 0) := (others => '0');
     signal out_l_reg      : std_logic_vector(17 downto 0) := (others => '0');
@@ -102,21 +134,27 @@ architecture rtl of vdac_r2r_pattern is
     -- 6 pin values for one colour channel of one pixel, at half-bit j of the
     -- pixel's 9 (j = 0..8).
     function chan_pins(pix : std_logic_vector(7 downto 0);
-                       j : integer; mode : std_logic_vector(1 downto 0))
+                       j : integer; mode : std_logic_vector(2 downto 0))
         return std_logic_vector is
         variable lvl : t_lvl;
         variable sym : std_logic_vector(8 downto 0);
         variable p   : std_logic;
     begin
         lvl := pix(2 downto 0);
-        if mode = "10" then
+        if mode = "010" then
             lvl := not lvl;
         end if;
-        sym := lvl_to_sym9(lvl);
+        if mode = "100" then
+            sym := lvl_to_sym9_centre(lvl);
+        elsif mode = "101" then
+            sym := lvl_to_sym9_spread(lvl);
+        else
+            sym := lvl_to_sym9(lvl);
+        end if;
         p := sym(j);
-        if mode = "01" then
+        if mode = "001" then
             p := '0';
-        elsif mode = "11" then
+        elsif mode = "011" then
             p := '1';
         end if;
         return pix(7 downto 3) & p;
@@ -124,7 +162,7 @@ architecture rtl of vdac_r2r_pattern is
 
     -- all 18 pins: r(5:0) g(5:0) b(5:0)
     function all_pins(pix : std_logic_vector(23 downto 0);
-                      j : integer; mode : std_logic_vector(1 downto 0))
+                      j : integer; mode : std_logic_vector(2 downto 0))
         return std_logic_vector is
     begin
         return chan_pins(pix(23 downto 16), j, mode) &
@@ -168,8 +206,8 @@ begin
             mode_reg   <= (others => '0');
         elsif rising_edge(clk_pattern) then
             tog_s     <= tog_s(1 downto 0) & tog_reg;
-            mode_sync <= mode_sync(1 downto 0) & lsb_mode;
-            mode_reg  <= mode_sync(3 downto 2);
+            mode_sync <= mode_sync(2 downto 0) & lsb_mode;
+            mode_reg  <= mode_sync(5 downto 3);
 
             edge_v := tog_s(1) = '1' and tog_s(2) = '0';   -- tog rose: pixel A
 
