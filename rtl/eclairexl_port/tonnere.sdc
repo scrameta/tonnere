@@ -1,5 +1,6 @@
 create_clock -period 27MHz [get_ports CLK27_A12]
-create_clock -period 74.25MHz [get_ports PLL1[0]]
+# test/mwatson_stc/video_dac: 576p only, so PLL1[0] (pixel clock) is 27 MHz
+create_clock -period 27MHz [get_ports PLL1[0]]
 create_clock -period 7.1MHz [get_ports PLL1[1]]
 create_clock -period 4.5MHz [get_ports PLL1[2]]
 create_clock -period 74.25MHz [get_ports PLL2[0]]

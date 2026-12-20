@@ -55,7 +55,11 @@ entity tonnere is
     -- from pll_hdmi. VIDEO_TEST_MODE is a video_modes_pkg mode number; the
     -- firmware must program the matching pixel clock (27 MHz for 1 / 5).
     VIDEO_TEST      : integer := 0;
-    VIDEO_TEST_MODE : integer := 1      -- 720x576p50
+    VIDEO_TEST_MODE : integer := 1;     -- 720x576p50
+    -- Copies of the 0.61 VDAC low-bit pattern per pixel: 1 when CLK_PATTERN
+    -- is 4.5 x the pixel clock, 3 when it is 13.5 x (pll_vdac built for a
+    -- 27 MHz input).
+    VDAC_REPEAT     : integer := 1
   );
   port (
     ---------------------------------------------------------------------------
@@ -689,7 +693,7 @@ begin
     port map (
       inclk0 => PLL1(0),
       c0     => CLK_PATTERN,
-      locked => vdac_lock     -- CLK_PATTERN = 4.5 x CLK_PIXEL (one 9-bit DDR symbol per pixel)
+      locked => vdac_lock     -- CLK_PATTERN = 4.5 x VDAC_REPEAT x CLK_PIXEL (VDAC_REPEAT 9-bit DDR symbols per pixel)
     );
 
   pll_hdmi1 : pll_hdmi
@@ -1465,6 +1469,7 @@ PORTA_gen:
   -- Board 0.61+: 5-bit R-2R plus the 3 LSBs as a DDR pattern on bit 0.
   gen_vdac_061 : if BOARD_REV /= 51 generate
     vdac : entity work.vdac_r2r_pattern
+      generic map ( REPEAT => VDAC_REPEAT )
       port map (
         clk_pattern => CLK_PATTERN,
         rst_n => RESET_N,

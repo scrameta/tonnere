@@ -3,27 +3,36 @@
 -- Each colour channel has six FPGA pins:
 --   dac_x(5 downto 1) : 5-bit R-2R ladder (10k/20k), bit 5 is the MSB.
 --   dac_x(0)          : single pin through 287k carrying the 3 LSBs as a
---                       9-half-bit pulse pattern per pixel (1..8 ones for
---                       lsbs 0..7, same symbols as ddr_pattern_gen).
+--                       9-half-bit pulse pattern (1..8 ones for lsbs 0..7,
+--                       same symbols as ddr_pattern_gen).
 -- So an 8-bit input is in(7 downto 3) on the ladder plus in(2 downto 0) as a
 -- pattern on dac_x(0).
 --
--- Clocking: clk_pattern = 4.5 x clk_pixel, both from the same Si5351 output
--- (pll_vdac / pll_hdmi), so two pixels are exactly 9 clk_pattern cycles =
--- 18 DDR half-bits. A 9-phase counter in the clk_pattern domain is locked
--- to the pixel clock from a toggle that flips every clk_pixel. Pixel A of
--- each pair goes out in half-bits 0..8, pixel B in 9..17, so B starts in
--- the second half of cycle 4.
+-- Clocking: clk_pattern = 4.5 * REPEAT x clk_pixel, both from the same
+-- Si5351 output (pll_vdac / pll_hdmi). Each pixel gets REPEAT copies of its
+-- 9-half-bit symbol, so two pixels are N = 9 * REPEAT clk_pattern cycles =
+-- 2N DDR half-bits. REPEAT = 1 for 74.25 MHz pixels (334 MHz pattern
+-- clock), 3 for 27 MHz pixels (364.5 MHz), which puts the pattern at
+-- 81 MHz and up, well above the THS7316 filter.
 --
--- All 18 pins (ladder and pattern) are driven from one altddio_out: every
--- pin changes from an IOE DDR register on the same clk_pattern edge (or
--- half edge), so the ladder bits and the pattern bit are as aligned as the
--- board lets them be, and the ladder can switch mid-cycle at the B pixel.
+-- A phase counter in the clk_pattern domain is locked to the pixel clock
+-- from a toggle that flips every clk_pixel. The 2 * REPEAT symbols of a
+-- pixel pair are loaded at cycles floor(4.5 * s): even s on a whole cycle
+-- (bits 8:0 of a 10-bit shift register), odd s half a cycle in (bits 9:1),
+-- the same trick as ddr_pattern_gen. The first REPEAT symbols are pixel A,
+-- the rest pixel B.
 --
--- Crossing: pixel data is registered on clk_pixel and captured on
--- clk_pattern at fixed phases at least ~1.5 clk_pattern cycles away from
--- where it changes (see the PH_* constants). The path sits in an async SDC
--- group; the margin comes from the phase lock, not from STA.
+-- Every pin, ladder or pattern, goes through the same 10-bit shift register
+-- (a ladder pin's "symbol" is its bit nine times) and one 18-bit
+-- altddio_out, so all pins change from IOE DDR registers on the same edge
+-- or half edge and the ladder switches exactly where the pixel's pattern
+-- starts. All the per-cycle controls come from ring registers so the
+-- clk_pattern logic is one mux deep.
+--
+-- Crossing: symbols are worked out and registered on clk_pixel and
+-- captured on clk_pattern at fixed phases 1.5..3 clk_pattern cycles after
+-- they change. The path sits in an async SDC group; the margin comes from
+-- the phase lock, not from STA.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -33,6 +42,9 @@ library altera_mf;
 use altera_mf.altera_mf_components.all;
 
 entity vdac_r2r_pattern is
+    generic (
+        REPEAT      : integer := 1      -- 1: clk_pattern = 4.5x pixel, 3: 13.5x
+    );
     port (
         clk_pixel   : in  std_logic;
         clk_pattern : in  std_logic;
@@ -42,9 +54,9 @@ entity vdac_r2r_pattern is
         in_b        : in  std_logic_vector(7 downto 0);
         in_blank_n  : in  std_logic;
         -- Test only, quasi-static (synchronised here). What dac_x(0) does:
-        --   000 normal: ones left-aligned in the pixel   001 held low
+        --   000 normal: ones left-aligned in the symbol  001 held low
         --   010 normal pattern of 7 - lsbs               011 held high
-        --   100 ones centred in the pixel                101 ones spread evenly
+        --   100 ones centred in the symbol               101 ones spread evenly
         --   others normal
         lsb_mode    : in  std_logic_vector(2 downto 0) := "000";
         dac_r       : out std_logic_vector(5 downto 0);
@@ -55,49 +67,23 @@ end entity vdac_r2r_pattern;
 
 architecture rtl of vdac_r2r_pattern is
 
-    -- Phase counter: the toggle edge (pixel A starting) is seen with
-    -- ph_reg = PH_EDGE in steady state; the lock forces that.
+    constant N    : integer := 9 * REPEAT;     -- clk_pattern cycles per pixel pair
+    constant K_B  : integer := N / 2;          -- first pixel B load (odd symbol)
+    constant NPIN : integer := 18;
+
     -- tog changes at time c. tog_s(0) samples it at the first edge e1 after
-    -- c, tog_s(1) at e1+1, tog_s(2) at e1+2; the edge is visible while
-    -- ph_reg is being updated at e1+2, so ph_reg = 0 from e1+2 on.
-    --   A captured at the edge leaving ph 8: e1+11 = next A change + 2..3.
-    --   B captured at the edge leaving ph 3: e1+6  = B change (c+4.5) + 1.5..2.5.
-    constant PH_A    : integer := 8;
-    constant PH_B    : integer := 3;
-    constant PH_EDGE : integer := 8;
+    -- c, tog_s(2) at e1+2, which is the edge that sets phase 0. So phase p is
+    -- the cycle starting at e1+2+p, and
+    --   A captured on the edge leaving phase N-1   = next A change + 2..3
+    --   B captured on the edge leaving phase K_B-1 = B change (c+N/2) + 1.5..2.5
+    -- A is first loaded in phase 0, B in phase K_B.
 
-    subtype t_lvl is std_logic_vector(2 downto 0);
-    -- k+1 ones centred on half-bit 4
-    function lvl_to_sym9_centre(l : t_lvl) return std_logic_vector is
-    begin
-        case l is
-            when "000"  => return "000010000";
-            when "001"  => return "000110000";
-            when "010"  => return "000111000";
-            when "011"  => return "001111000";
-            when "100"  => return "001111100";
-            when "101"  => return "011111100";
-            when "110"  => return "011111110";
-            when others => return "111111110";
-        end case;
-    end function;
+    subtype t_lvl  is std_logic_vector(2 downto 0);
+    subtype t_sym  is std_logic_vector(8 downto 0);
+    type    t_syms is array (0 to NPIN-1) of t_sym;
+    type    t_shift is array (0 to NPIN-1) of std_logic_vector(9 downto 0);
 
-    -- k+1 ones spread evenly (Bresenham), most energy at high frequency
-    function lvl_to_sym9_spread(l : t_lvl) return std_logic_vector is
-    begin
-        case l is
-            when "000"  => return "100000000";
-            when "001"  => return "100010000";
-            when "010"  => return "100100100";
-            when "011"  => return "101010100";
-            when "100"  => return "110101010";
-            when "101"  => return "110110110";
-            when "110"  => return "111101110";
-            when others => return "111111110";
-        end case;
-    end function;
-
-    function lvl_to_sym9(l : t_lvl) return std_logic_vector is
+    function sym_left(l : t_lvl) return t_sym is
     begin
         case l is
             when "000"  => return "000000010";
@@ -111,164 +97,220 @@ architecture rtl of vdac_r2r_pattern is
         end case;
     end function;
 
-    -- clk_pixel domain
-    signal pixel_slow_reg : std_logic_vector(23 downto 0) := (others => '0');
-    signal tog_reg        : std_logic := '0';
-
-    -- clk_pattern domain
-    signal tog_s          : std_logic_vector(2 downto 0) := (others => '0');
-    signal ph_reg         : integer range 0 to 8 := 0;
-    signal locked_reg     : std_logic := '0';
-    signal pix_a_reg      : std_logic_vector(23 downto 0) := (others => '0');
-    signal pix_b_reg      : std_logic_vector(23 downto 0) := (others => '0');
-    signal mode_sync      : std_logic_vector(5 downto 0) := (others => '0');
-    signal mode_reg       : std_logic_vector(2 downto 0) := (others => '0');
-
-    signal out_h_reg      : std_logic_vector(17 downto 0) := (others => '0');
-    signal out_l_reg      : std_logic_vector(17 downto 0) := (others => '0');
-    signal out_h_next     : std_logic_vector(17 downto 0);
-    signal out_l_next     : std_logic_vector(17 downto 0);
-    signal ddio_out       : std_logic_vector(17 downto 0);
-    signal aclr           : std_logic;
-
-    -- 6 pin values for one colour channel of one pixel, at half-bit j of the
-    -- pixel's 9 (j = 0..8).
-    function chan_pins(pix : std_logic_vector(7 downto 0);
-                       j : integer; mode : std_logic_vector(2 downto 0))
-        return std_logic_vector is
-        variable lvl : t_lvl;
-        variable sym : std_logic_vector(8 downto 0);
-        variable p   : std_logic;
+    function sym_centre(l : t_lvl) return t_sym is
     begin
-        lvl := pix(2 downto 0);
-        if mode = "010" then
-            lvl := not lvl;
-        end if;
-        if mode = "100" then
-            sym := lvl_to_sym9_centre(lvl);
-        elsif mode = "101" then
-            sym := lvl_to_sym9_spread(lvl);
-        else
-            sym := lvl_to_sym9(lvl);
-        end if;
-        p := sym(j);
-        if mode = "001" then
-            p := '0';
-        elsif mode = "011" then
-            p := '1';
-        end if;
-        return pix(7 downto 3) & p;
+        case l is
+            when "000"  => return "000010000";
+            when "001"  => return "000110000";
+            when "010"  => return "000111000";
+            when "011"  => return "001111000";
+            when "100"  => return "001111100";
+            when "101"  => return "011111100";
+            when "110"  => return "011111110";
+            when others => return "111111110";
+        end case;
     end function;
 
-    -- all 18 pins: r(5:0) g(5:0) b(5:0)
-    function all_pins(pix : std_logic_vector(23 downto 0);
-                      j : integer; mode : std_logic_vector(2 downto 0))
-        return std_logic_vector is
+    function sym_spread(l : t_lvl) return t_sym is
     begin
-        return chan_pins(pix(23 downto 16), j, mode) &
-               chan_pins(pix(15 downto 8),  j, mode) &
-               chan_pins(pix(7 downto 0),   j, mode);
+        case l is
+            when "000"  => return "100000000";
+            when "001"  => return "100010000";
+            when "010"  => return "100100100";
+            when "011"  => return "101010100";
+            when "100"  => return "110101010";
+            when "101"  => return "110110110";
+            when "110"  => return "111101110";
+            when others => return "111111110";
+        end case;
+    end function;
+
+    function pattern_sym(pix : std_logic_vector(7 downto 0);
+                         mode : std_logic_vector(2 downto 0)) return t_sym is
+        variable lvl : t_lvl;
+    begin
+        lvl := pix(2 downto 0);
+        case mode is
+            when "001"  => return "000000000";
+            when "010"  => return sym_left(not lvl);
+            when "011"  => return "111111111";
+            when "100"  => return sym_centre(lvl);
+            when "101"  => return sym_spread(lvl);
+            when others => return sym_left(lvl);
+        end case;
+    end function;
+
+    -- pin order: r(5:0) g(5:0) b(5:0) -> index 17..0
+    function pixel_syms(pix : std_logic_vector(23 downto 0);
+                        mode : std_logic_vector(2 downto 0)) return t_syms is
+        variable s : t_syms;
+        variable c : std_logic_vector(7 downto 0);
+    begin
+        for ch in 0 to 2 loop                       -- 0 = b, 1 = g, 2 = r
+            c := pix(8*ch+7 downto 8*ch);
+            s(6*ch) := pattern_sym(c, mode);
+            for k in 1 to 5 loop
+                s(6*ch+k) := (others => c(2+k));    -- ladder bit k = pix bit k+2
+            end loop;
+        end loop;
+        return s;
+    end function;
+
+    -- ring constants: bit p set = event in phase p
+    function ring_const(kind : integer) return std_logic_vector is
+        variable v : std_logic_vector(N-1 downto 0) := (others => '0');
+        variable p : integer;
+    begin
+        for s in 0 to 2*REPEAT-1 loop
+            p := (9 * s) / 2;
+            if kind = 0 and (s mod 2) = 0 then v(p) := '1'; end if;   -- aligned load
+            if kind = 1 and (s mod 2) = 1 then v(p) := '1'; end if;   -- offset load
+        end loop;
+        if kind = 2 then                                             -- loading B
+            for q in K_B to N-1 loop v(q) := '1'; end loop;
+        end if;
+        if kind = 3 then v(N-1) := '1'; end if;                      -- capture A
+        if kind = 4 then v(K_B-1) := '1'; end if;                    -- capture B
+        return v;
+    end function;
+
+    constant INIT_AL  : std_logic_vector(N-1 downto 0) := ring_const(0);
+    constant INIT_OFF : std_logic_vector(N-1 downto 0) := ring_const(1);
+    constant INIT_B   : std_logic_vector(N-1 downto 0) := ring_const(2);
+    constant INIT_CA  : std_logic_vector(N-1 downto 0) := ring_const(3);
+    constant INIT_CB  : std_logic_vector(N-1 downto 0) := ring_const(4);
+
+    -- clk_pixel domain
+    signal mode_px_sync : std_logic_vector(5 downto 0) := (others => '0');
+    signal syms_slow    : t_syms := (others => (others => '0'));
+    signal tog_reg      : std_logic := '0';
+
+    -- clk_pattern domain
+    signal tog_s        : std_logic_vector(2 downto 0) := (others => '0');
+    signal ph_reg       : integer range 0 to N-1 := 0;
+    signal locked_reg   : std_logic := '0';
+    signal ring_al      : std_logic_vector(N-1 downto 0) := (others => '0');
+    signal ring_off     : std_logic_vector(N-1 downto 0) := (others => '0');
+    signal ring_b       : std_logic_vector(N-1 downto 0) := (others => '0');
+    signal ring_ca      : std_logic_vector(N-1 downto 0) := (others => '0');
+    signal ring_cb      : std_logic_vector(N-1 downto 0) := (others => '0');
+    signal syms_a       : t_syms := (others => (others => '0'));
+    signal syms_b       : t_syms := (others => (others => '0'));
+    signal shift_reg    : t_shift := (others => (others => '0'));
+
+    signal ddio_h       : std_logic_vector(NPIN-1 downto 0);
+    signal ddio_l       : std_logic_vector(NPIN-1 downto 0);
+    signal ddio_out     : std_logic_vector(NPIN-1 downto 0);
+    signal aclr         : std_logic;
+
+    -- rotate so that bit 1 moves to bit 0 (next phase's event)
+    function rot(v : std_logic_vector(N-1 downto 0)) return std_logic_vector is
+    begin
+        return v(0) & v(N-1 downto 1);
     end function;
 
 begin
 
     ---------------------------------------------------------------------------
-    -- clk_pixel side: pixel register and pixel toggle
+    -- clk_pixel side: per-pin symbols for this pixel, and the pixel toggle
     ---------------------------------------------------------------------------
     process(clk_pixel, rst_n)
+        variable pix : std_logic_vector(23 downto 0);
     begin
         if rst_n = '0' then
-            pixel_slow_reg <= (others => '0');
-            tog_reg        <= '0';
+            mode_px_sync <= (others => '0');
+            syms_slow    <= (others => (others => '0'));
+            tog_reg      <= '0';
         elsif rising_edge(clk_pixel) then
-            tog_reg <= not tog_reg;
+            mode_px_sync <= mode_px_sync(2 downto 0) & lsb_mode;
+            tog_reg      <= not tog_reg;
             if in_blank_n = '1' then
-                pixel_slow_reg <= in_r & in_g & in_b;
+                pix := in_r & in_g & in_b;
             else
-                pixel_slow_reg <= (others => '0');
+                pix := (others => '0');
             end if;
+            syms_slow <= pixel_syms(pix, mode_px_sync(5 downto 3));
         end if;
     end process;
 
     ---------------------------------------------------------------------------
-    -- clk_pattern side: phase lock and capture
+    -- clk_pattern side: phase lock, capture, shift registers
     ---------------------------------------------------------------------------
     process(clk_pattern, rst_n)
-        variable edge_v : boolean;
+        variable edge_v  : boolean;
+        variable relock  : boolean;
+        variable sym_v   : t_sym;
     begin
         if rst_n = '0' then
             tog_s      <= (others => '0');
             ph_reg     <= 0;
             locked_reg <= '0';
-            pix_a_reg  <= (others => '0');
-            pix_b_reg  <= (others => '0');
-            mode_sync  <= (others => '0');
-            mode_reg   <= (others => '0');
+            ring_al    <= (others => '0');
+            ring_off   <= (others => '0');
+            ring_b     <= (others => '0');
+            ring_ca    <= (others => '0');
+            ring_cb    <= (others => '0');
+            syms_a     <= (others => (others => '0'));
+            syms_b     <= (others => (others => '0'));
+            shift_reg  <= (others => (others => '0'));
         elsif rising_edge(clk_pattern) then
-            tog_s     <= tog_s(1 downto 0) & tog_reg;
-            mode_sync <= mode_sync(2 downto 0) & lsb_mode;
-            mode_reg  <= mode_sync(5 downto 3);
+            tog_s <= tog_s(1 downto 0) & tog_reg;
 
-            edge_v := tog_s(1) = '1' and tog_s(2) = '0';   -- tog rose: pixel A
+            -- Lock once. Relock only if the toggle edge is off by more than
+            -- the +-1 cycle a sample right on a clock edge can give.
+            edge_v := tog_s(1) = '1' and tog_s(2) = '0';
+            relock := edge_v and (locked_reg = '0' or
+                      not (ph_reg = N-1 or ph_reg = N-2 or ph_reg = 0));
 
-            if ph_reg = 8 then
-                ph_reg <= 0;
+            if relock then
+                ph_reg     <= 0;
+                locked_reg <= '1';
+                ring_al    <= INIT_AL;
+                ring_off   <= INIT_OFF;
+                ring_b     <= INIT_B;
+                ring_ca    <= INIT_CA;
+                ring_cb    <= INIT_CB;
             else
-                ph_reg <= ph_reg + 1;
-            end if;
-
-            -- Lock once. Relock only if the edge is off by more than the
-            -- +-1 cycle a sample right on a clock edge can give, so that
-            -- case does not make the phase hop about.
-            if edge_v then
-                if locked_reg = '0' or
-                   not (ph_reg = PH_EDGE or ph_reg = PH_EDGE - 1 or ph_reg = 0) then
-                    ph_reg     <= 0;
-                    locked_reg <= '1';
+                if ph_reg = N-1 then
+                    ph_reg <= 0;
+                else
+                    ph_reg <= ph_reg + 1;
                 end if;
+                ring_al  <= rot(ring_al);
+                ring_off <= rot(ring_off);
+                ring_b   <= rot(ring_b);
+                ring_ca  <= rot(ring_ca);
+                ring_cb  <= rot(ring_cb);
             end if;
 
-            if ph_reg = PH_A then
-                pix_a_reg <= pixel_slow_reg;
+            if ring_ca(0) = '1' then
+                syms_a <= syms_slow;
             end if;
-            if ph_reg = PH_B then
-                pix_b_reg <= pixel_slow_reg;
+            if ring_cb(0) = '1' then
+                syms_b <= syms_slow;
             end if;
+
+            for i in 0 to NPIN-1 loop
+                if ring_b(0) = '1' then
+                    sym_v := syms_b(i);
+                else
+                    sym_v := syms_a(i);
+                end if;
+                if ring_al(0) = '1' then
+                    shift_reg(i) <= '0' & sym_v;
+                elsif ring_off(0) = '1' then
+                    shift_reg(i) <= sym_v & shift_reg(i)(2);
+                else
+                    shift_reg(i) <= "00" & shift_reg(i)(9 downto 2);
+                end if;
+            end loop;
         end if;
     end process;
 
-    ---------------------------------------------------------------------------
-    -- Output sequencing. ph_reg = k drives output cycle k: half-bits 2k (h)
-    -- and 2k+1 (l) of the 18. pix_a_reg is valid for ph 0..8 (reloaded on
-    -- the edge leaving ph 8), pix_b_reg for ph 4..8 (loaded leaving ph 3).
-    ---------------------------------------------------------------------------
-    process(ph_reg, pix_a_reg, pix_b_reg, mode_reg)
-        variable jh, jl : integer;
-    begin
-        jh := 2 * ph_reg;
-        jl := 2 * ph_reg + 1;
-        if jh < 9 then
-            out_h_next <= all_pins(pix_a_reg, jh, mode_reg);
-        else
-            out_h_next <= all_pins(pix_b_reg, jh - 9, mode_reg);
-        end if;
-        if jl < 9 then
-            out_l_next <= all_pins(pix_a_reg, jl, mode_reg);
-        else
-            out_l_next <= all_pins(pix_b_reg, jl - 9, mode_reg);
-        end if;
-    end process;
-
-    process(clk_pattern, rst_n)
-    begin
-        if rst_n = '0' then
-            out_h_reg <= (others => '0');
-            out_l_reg <= (others => '0');
-        elsif rising_edge(clk_pattern) then
-            out_h_reg <= out_h_next;
-            out_l_reg <= out_l_next;
-        end if;
-    end process;
+    gen_ddio_in : for i in 0 to NPIN-1 generate
+        ddio_h(i) <= shift_reg(i)(0);
+        ddio_l(i) <= shift_reg(i)(1);
+    end generate;
 
     aclr <= not rst_n;
 
@@ -282,11 +324,11 @@ begin
             lpm_type               => "altddio_out",
             oe_reg                 => "UNREGISTERED",
             power_up_high          => "OFF",
-            width                  => 18
+            width                  => NPIN
         )
         port map (
-            datain_h   => out_h_reg,
-            datain_l   => out_l_reg,
+            datain_h   => ddio_h,
+            datain_l   => ddio_l,
             outclock   => clk_pattern,
             outclocken => '1',
             oe         => '1',
