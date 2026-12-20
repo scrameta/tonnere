@@ -12,6 +12,10 @@ entity ddr_pattern_gen is
 
         lvl : in  std_logic_vector(2 downto 0); -- registered with this clock already
 
+        -- test only: hold the output low / high instead of the pattern
+        force_low  : in  std_logic := '0';
+        force_high : in  std_logic := '0';
+
         ddr_out    : out std_logic
     );
 end entity ddr_pattern_gen;
@@ -85,8 +89,8 @@ begin
 	--     8 7  6  5  4L 3  2  1 0L
 	-- 87 65 43 21 08 76 54 32 10
 
-    ddr_h_next(0) <= ddr_pattern_reg(0);
-    ddr_l_next(0) <= ddr_pattern_reg(1);
+    ddr_h_next(0) <= (ddr_pattern_reg(0) and not force_low) or force_high;
+    ddr_l_next(0) <= (ddr_pattern_reg(1) and not force_low) or force_high;
 
     aclr  <= not rst_n;
 

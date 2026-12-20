@@ -27,6 +27,10 @@ entity vdac_r2r_pattern is
         in_g        : in  std_logic_vector(7 downto 0);
         in_b        : in  std_logic_vector(7 downto 0);
         in_blank_n  : in  std_logic;
+        -- Test only, quasi-static (synchronised here). What dac_x(0) does:
+        --   "00" normal 3-bit pattern     "01" held low
+        --   "10" pattern of 7 - lsbs      "11" held high
+        lsb_mode    : in  std_logic_vector(1 downto 0) := "00";
         dac_r       : out std_logic_vector(5 downto 0);
         dac_g       : out std_logic_vector(5 downto 0);
         dac_b       : out std_logic_vector(5 downto 0)
@@ -42,6 +46,14 @@ architecture rtl of vdac_r2r_pattern is
     signal pixel_fast_reg : std_logic_vector(23 downto 0);
     signal r2r_pipe       : t_r2r_pipe;
     signal r2r_out        : std_logic_vector(14 downto 0);  -- r(4:0) g(4:0) b(4:0)
+
+    signal mode_sync      : std_logic_vector(3 downto 0) := (others => '0');
+    signal mode_reg       : std_logic_vector(1 downto 0) := (others => '0');
+    signal force_low      : std_logic;
+    signal force_high     : std_logic;
+    signal lvl_r          : std_logic_vector(2 downto 0);
+    signal lvl_g          : std_logic_vector(2 downto 0);
+    signal lvl_b          : std_logic_vector(2 downto 0);
 begin
     process(clk_pixel, rst_n)
     begin
@@ -72,6 +84,19 @@ begin
         end if;
     end process;
 
+    process(clk_pattern)
+    begin
+        if rising_edge(clk_pattern) then
+            mode_sync <= mode_sync(1 downto 0) & lsb_mode;
+            mode_reg  <= mode_sync(3 downto 2);
+        end if;
+    end process;
+    force_low  <= '1' when mode_reg = "01" else '0';
+    force_high <= '1' when mode_reg = "11" else '0';
+    lvl_r <= not pixel_fast_reg(18 downto 16) when mode_reg = "10" else pixel_fast_reg(18 downto 16);
+    lvl_g <= not pixel_fast_reg(10 downto 8)  when mode_reg = "10" else pixel_fast_reg(10 downto 8);
+    lvl_b <= not pixel_fast_reg(2 downto 0)   when mode_reg = "10" else pixel_fast_reg(2 downto 0);
+
     r2r_out <= r2r_pipe(R2R_DELAY-1);
     dac_r(5 downto 1) <= r2r_out(14 downto 10);
     dac_g(5 downto 1) <= r2r_out(9 downto 5);
@@ -81,7 +106,9 @@ begin
         port map (
             clk_pattern => clk_pattern,
             rst_n       => rst_n,
-            lvl         => pixel_fast_reg(18 downto 16),
+            lvl         => lvl_r,
+            force_low   => force_low,
+            force_high  => force_high,
             ddr_out     => dac_r(0)
         );
 
@@ -89,7 +116,9 @@ begin
         port map (
             clk_pattern => clk_pattern,
             rst_n       => rst_n,
-            lvl         => pixel_fast_reg(10 downto 8),
+            lvl         => lvl_g,
+            force_low   => force_low,
+            force_high  => force_high,
             ddr_out     => dac_g(0)
         );
 
@@ -97,7 +126,9 @@ begin
         port map (
             clk_pattern => clk_pattern,
             rst_n       => rst_n,
-            lvl         => pixel_fast_reg(2 downto 0),
+            lvl         => lvl_b,
+            force_low   => force_low,
+            force_high  => force_high,
             ddr_out     => dac_b(0)
         );
 end architecture rtl;
