@@ -49,7 +49,13 @@ entity tonnere is
     -- Board revision: 51 = 0.51 prototype, 61 = 0.61. Set per Quartus
     -- revision (tonnere_051.qsf / tonnere_061.qsf). Only the video DAC,
     -- FPGA_GPIO and S/PDIF differ in logic; everything else is pin placement.
-    BOARD_REV       : integer := 61
+    BOARD_REV       : integer := 61;
+    -- 1 = replace the Atari picture on the VGA DAC and HDMI with the
+    -- video_test_source test picture (timing core + test pattern), clocked
+    -- from pll_hdmi. VIDEO_TEST_MODE is a video_modes_pkg mode number; the
+    -- firmware must program the matching pixel clock (27 MHz for 1 / 5).
+    VIDEO_TEST      : integer := 0;
+    VIDEO_TEST_MODE : integer := 1      -- 720x576p50
   );
   port (
     ---------------------------------------------------------------------------
@@ -473,6 +479,17 @@ architecture vhdl of tonnere is
   signal VGA_BLANK : std_logic;
   signal VGA_VSYNC : std_logic;
   signal VGA_HSYNC : std_logic;
+
+  -- what actually feeds the VDAC and the HDMI serializer: the Atari path
+  -- above, or video_test_source when VIDEO_TEST = 1
+  signal DAC_R : std_logic_vector(7 downto 0);
+  signal DAC_G : std_logic_vector(7 downto 0);
+  signal DAC_B : std_logic_vector(7 downto 0);
+  signal DAC_BLANK : std_logic;
+  signal DAC_VSYNC : std_logic;
+  signal DAC_HSYNC : std_logic;
+  signal HDMI_TMDS_H : std_logic_vector(7 downto 0);
+  signal HDMI_TMDS_L : std_logic_vector(7 downto 0);
 
   -- AUDIO
   signal AUDIO_L_PCM : std_logic_vector(15 downto 0);
@@ -1375,8 +1392,42 @@ PORTA_gen:
     end case;
   end process;
 
-  VDAC_HSYNC <= VGA_HSYNC;
-  VDAC_VSYNC <= VGA_VSYNC;
+  -- Test picture in place of the Atari video (VIDEO_TEST = 1). The Atari
+  -- core still runs, its video just goes nowhere.
+  gen_video_normal : if VIDEO_TEST = 0 generate
+    DAC_R <= VGA_R;
+    DAC_G <= VGA_G;
+    DAC_B <= VGA_B;
+    DAC_BLANK <= VGA_BLANK;
+    DAC_VSYNC <= VGA_VSYNC;
+    DAC_HSYNC <= VGA_HSYNC;
+    HDMI_TMDS_H <= TMDS_H;
+    HDMI_TMDS_L <= TMDS_L;
+  end generate;
+
+  gen_video_test : if VIDEO_TEST /= 0 generate
+    video_test : entity work.video_test_source
+      generic map (
+        MODE     => VIDEO_TEST_MODE,
+        LSB_BAND => true
+      )
+      port map (
+        clk_pixel => CLK_PIXEL,
+        clk_hdmi  => CLK_HDMI,
+        reset_n   => hdmi_lock,
+        r         => DAC_R,
+        g         => DAC_G,
+        b         => DAC_B,
+        blank     => DAC_BLANK,
+        hsync     => DAC_HSYNC,
+        vsync     => DAC_VSYNC,
+        tmds_h    => HDMI_TMDS_H,
+        tmds_l    => HDMI_TMDS_L
+      );
+  end generate;
+
+  VDAC_HSYNC <= DAC_HSYNC;
+  VDAC_VSYNC <= DAC_VSYNC;
 
   -- Both DACs capture the pixel on CLK_PIXEL, the clock pll_vdac multiplies
   -- by 4.5 to make CLK_PATTERN, so the pattern is locked to the pixels.
@@ -1390,10 +1441,10 @@ PORTA_gen:
         clk_pattern => CLK_PATTERN,
         rst_n => RESET_N,
         clk_pixel => CLK_PIXEL,
-        in_r => VGA_R,
-        in_g => VGA_G,
-        in_b => VGA_B,
-        in_blank_n => not(VGA_BLANK),
+        in_r => DAC_R,
+        in_g => DAC_G,
+        in_b => DAC_B,
+        in_blank_n => not(DAC_BLANK),
         dac_r => VDAC_R(5 downto 4),
         dac_g => VDAC_G(5 downto 4),
         dac_b => VDAC_B(5 downto 4)
@@ -1410,10 +1461,10 @@ PORTA_gen:
         clk_pattern => CLK_PATTERN,
         rst_n => RESET_N,
         clk_pixel => CLK_PIXEL,
-        in_r => VGA_R,
-        in_g => VGA_G,
-        in_b => VGA_B,
-        in_blank_n => not(VGA_BLANK),
+        in_r => DAC_R,
+        in_g => DAC_G,
+        in_b => DAC_B,
+        in_blank_n => not(DAC_BLANK),
         dac_r => VDAC_R,
         dac_g => VDAC_G,
         dac_b => VDAC_B
@@ -1471,8 +1522,8 @@ PORTA_gen:
   -- lane (shift_clk) into O_TMDS_H/L, so H/L map straight onto the 8 DDR lanes.
   ddio_inst : entity work.altddio_out1
     port map (
-      datain_h => TMDS_H,
-      datain_l => TMDS_L,
+      datain_h => HDMI_TMDS_H,
+      datain_l => HDMI_TMDS_L,
       outclock => CLK_HDMI,
       dataout  => DDIO_OUT
     );

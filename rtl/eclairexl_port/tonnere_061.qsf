@@ -14,6 +14,12 @@ source pins_0.61.tcl
 # Selects the board-specific logic in tonnere.vhdl (video DAC, GPIO, S/PDIF).
 set_parameter -name BOARD_REV 61
 
+# Test build (branch test/mwatson_stc/video_dac): test picture on VGA DAC and
+# HDMI instead of the Atari video. Needs a 27 MHz pixel clock (480p/576p
+# video setting). VIDEO_TEST_MODE 1 = 720x576p50, 5 = 720x480p59.94.
+set_parameter -name VIDEO_TEST 1
+set_parameter -name VIDEO_TEST_MODE 1
+
 set_global_assignment -name EDA_SIMULATION_TOOL "Questa Altera FPGA (Verilog)"
 set_global_assignment -name EDA_TIME_SCALE "1 ps" -section_id eda_simulation
 set_global_assignment -name EDA_OUTPUT_DATA_FORMAT "VERILOG HDL" -section_id eda_simulation
@@ -110,6 +116,12 @@ set_global_assignment -name VHDL_FILE ddr_pattern_gen.vhd
 set_global_assignment -name VHDL_FILE fsmc_adaptor.vhdl
 set_global_assignment -name VHDL_FILE sdm_dac_video.vhd
 set_global_assignment -name VHDL_FILE vdac_r2r_pattern.vhd
+set_global_assignment -name VHDL_FILE video_test/video_modes_pkg.vhd
+set_global_assignment -name VHDL_FILE video_test/video_timing_core.vhd
+set_global_assignment -name VHDL_FILE video_test/font_rom_8x8.vhd
+set_global_assignment -name VHDL_FILE video_test/text_rom_3x40.vhd
+set_global_assignment -name VHDL_FILE video_test/test_pattern_generator.vhd
+set_global_assignment -name VHDL_FILE video_test/video_test_source.vhd
 set_global_assignment -name SDC_FILE tonnere.sdc
 set_global_assignment -name VHDL_FILE tonnere.vhdl
 set_global_assignment -name QIP_FILE pll_video.qip

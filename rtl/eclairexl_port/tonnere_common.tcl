@@ -190,6 +190,12 @@ set_global_assignment -name VHDL_FILE ddr_pattern_gen.vhd
 set_global_assignment -name VHDL_FILE fsmc_adaptor.vhdl
 set_global_assignment -name VHDL_FILE sdm_dac_video.vhd
 set_global_assignment -name VHDL_FILE vdac_r2r_pattern.vhd
+set_global_assignment -name VHDL_FILE video_test/video_modes_pkg.vhd
+set_global_assignment -name VHDL_FILE video_test/video_timing_core.vhd
+set_global_assignment -name VHDL_FILE video_test/font_rom_8x8.vhd
+set_global_assignment -name VHDL_FILE video_test/text_rom_3x40.vhd
+set_global_assignment -name VHDL_FILE video_test/test_pattern_generator.vhd
+set_global_assignment -name VHDL_FILE video_test/video_test_source.vhd
 set_global_assignment -name SDC_FILE tonnere.sdc
 set_global_assignment -name VHDL_FILE tonnere.vhdl
 set_global_assignment -name QIP_FILE pll_video.qip

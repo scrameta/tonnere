@@ -14,6 +14,12 @@ source pins_0.51.tcl
 # Selects the board-specific logic in tonnere.vhdl (video DAC, GPIO, S/PDIF).
 set_parameter -name BOARD_REV 51
 
+# Test build (branch test/mwatson_stc/video_dac): test picture on VGA DAC and
+# HDMI instead of the Atari video. Needs a 27 MHz pixel clock (480p/576p
+# video setting). VIDEO_TEST_MODE 1 = 720x576p50, 5 = 720x480p59.94.
+set_parameter -name VIDEO_TEST 1
+set_parameter -name VIDEO_TEST_MODE 1
+
 set_global_assignment -name EDA_SIMULATION_TOOL "Questa Altera FPGA (Verilog)"
 set_global_assignment -name EDA_TIME_SCALE "1 ps" -section_id eda_simulation
 set_global_assignment -name EDA_OUTPUT_DATA_FORMAT "VERILOG HDL" -section_id eda_simulation
