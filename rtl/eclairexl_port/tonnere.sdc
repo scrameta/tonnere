@@ -53,6 +53,14 @@ set sram_clk [get_clocks {pll_atari1|altpll_component|auto_generated|pll1|clk[1]
 set_max_delay -from [get_registers {*sram1|wr_addr_reg[*] *sram1|wr_lb_n_reg *sram1|wr_ub_n_reg *sram1|write_reg*}] \
               -to   [get_ports {SRAM2_A[*] SRAM2_LB_N SRAM2_UB_N}] 13.0
 
+# Back-to-back (posted) writes: the next write's address is loaded at the same
+# edge WE rises, so the address may only change after WE has risen at the pin.
+# WE comes from an IOE register; require the address path (launch latency
+# included) to be at least ~WE's latency + IOE clock-to-pin. Compare with
+# SRAM2_W_N's clock-to-output in the datasheet report if this is tight.
+set_min_delay -from [get_registers {*sram1|wr_addr_reg[*] *sram1|wr_lb_n_reg *sram1|wr_ub_n_reg}] \
+              -to   [get_ports {SRAM2_A[*] SRAM2_LB_N SRAM2_UB_N}] 5.0
+
 set_input_delay -clock $sram_clk -max 11.0 [get_ports {SRAM2_D[*]}]
 set_input_delay -clock $sram_clk -min  1.5 [get_ports {SRAM2_D[*]}]
 
