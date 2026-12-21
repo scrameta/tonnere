@@ -1463,6 +1463,7 @@ PORTA_gen:
         clk_pixel => CLK_PIXEL,
         clk_hdmi  => CLK_HDMI,
         reset_n   => hdmi_lock,
+        marker    => VDAC_LSB_MODE,
         r         => DAC_R,
         g         => DAC_G,
         b         => DAC_B,

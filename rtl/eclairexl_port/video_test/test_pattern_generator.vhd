@@ -44,7 +44,8 @@ entity test_pattern_generator is
         ACTIVE_H : integer := 576;
         -- Tonnere video DAC test: replace the band 3 checkerboard (and its
         -- text) with 8 bars whose value is 0..7 in bits 2:0 only, upper
-        -- bits 0. Band 3 is split top to bottom into grey, R, G, B stripes.
+        -- bits 0. Band 3 is split top to bottom into a half-slope grey ramp,
+        -- then grey, R, G, B bar stripes.
         -- On the 0.61 board bits 2:0 are the 3-bit pattern DAC on
         -- VDAC_x(0), so each stripe is a 0..7 staircase on that pin alone.
         LSB_BAND : boolean := false
@@ -92,8 +93,10 @@ architecture rtl of test_pattern_generator is
                                         + (BAND3_HEIGHT - TEXT_NROWS) / 2;
     constant TEXT_COL_LEFT : integer := (N_COLS - TEXT_NCOLS) / 2;
 
-    -- Band 3 split into four stripes for LSB_BAND (grey, R, G, B).
-    constant LSB_STRIPE_ROWS : integer := BAND3_HEIGHT / 4;
+    -- Band 3 split into five stripes for LSB_BAND: a grey ramp at half the
+    -- band 2 slope (x / 4 over the full width, so each code is 4 pixels and
+    -- 63->64 / 127->128 land at x = 256 / 512), then grey, R, G, B LSB bars.
+    constant LSB_STRIPE_ROWS : integer := BAND3_HEIGHT / 5;
 
     -- Eighths and thirds and halves of active width (constant).
     constant BAR_W   : integer := ACTIVE_W / 8;
@@ -469,10 +472,13 @@ begin
                 else                             ramp_v := x"07";
                 end if;
                 if cell_row_s1_reg < BAND2_END_ROW + LSB_STRIPE_ROWS then
-                    rv := ramp_v; gv := ramp_v; bv := ramp_v;
+                    xu_v := to_unsigned(x_s1_reg, 16);
+                    rv := xu_v(9 downto 2); gv := xu_v(9 downto 2); bv := xu_v(9 downto 2);
                 elsif cell_row_s1_reg < BAND2_END_ROW + 2 * LSB_STRIPE_ROWS then
-                    rv := ramp_v;
+                    rv := ramp_v; gv := ramp_v; bv := ramp_v;
                 elsif cell_row_s1_reg < BAND2_END_ROW + 3 * LSB_STRIPE_ROWS then
+                    rv := ramp_v;
+                elsif cell_row_s1_reg < BAND2_END_ROW + 4 * LSB_STRIPE_ROWS then
                     gv := ramp_v;
                 else
                     bv := ramp_v;

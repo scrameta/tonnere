@@ -30,6 +30,9 @@ entity video_test_source is
         clk_pixel : in  std_logic;
         clk_hdmi  : in  std_logic;      -- 5 x clk_pixel, same PLL
         reset_n   : in  std_logic;      -- async, e.g. pll_hdmi locked
+        -- shown as three blocks at the top left (bit 2 first): white = 1,
+        -- dark grey = 0. Quasi-static, synchronised here.
+        marker    : in  std_logic_vector(2 downto 0) := "000";
 
         -- analogue DAC side (clk_pixel domain)
         r         : out std_logic_vector(7 downto 0);
@@ -79,6 +82,18 @@ architecture rtl of video_test_source is
     signal red_s       : std_logic_vector(7 downto 0);
     signal green_s     : std_logic_vector(7 downto 0);
     signal blue_s      : std_logic_vector(7 downto 0);
+
+    -- marker overlay
+    signal marker_sync : std_logic_vector(5 downto 0) := (others => '0');
+    signal de_prev     : std_logic := '0';
+    signal vs_prev     : std_logic := '0';
+    signal mx          : integer range 0 to 4095 := 0;
+    signal my          : integer range 0 to 4095 := 0;
+    signal mk_on       : std_logic;
+    signal mk_val      : std_logic_vector(7 downto 0);
+    signal red_m       : std_logic_vector(7 downto 0);
+    signal green_m     : std_logic_vector(7 downto 0);
+    signal blue_m      : std_logic_vector(7 downto 0);
 
     -- analogue outputs, registered once more
     signal r_reg       : std_logic_vector(7 downto 0) := (others => '0');
@@ -157,6 +172,50 @@ begin
     hs_d <= pipe(3 * (PIPE_LAT - 1) + 1);
     vs_d <= pipe(3 * (PIPE_LAT - 1) + 2);
 
+    ---------------------------------------------------------------------------
+    -- Marker: count position from the delayed DE so it lines up with the
+    -- pattern pixels. Blocks are 16x16 at x = 16/40/64, y = 16.
+    ---------------------------------------------------------------------------
+    process (clk_pixel)
+    begin
+        if rising_edge(clk_pixel) then
+            marker_sync <= marker_sync(2 downto 0) & marker;
+            de_prev <= de_d;
+            vs_prev <= vs_d;
+            if de_d = '1' then
+                if mx /= 4095 then mx <= mx + 1; end if;
+            else
+                mx <= 0;
+            end if;
+            if vs_d = '1' and vs_prev = '0' then
+                my <= 0;
+            elsif de_d = '0' and de_prev = '1' then
+                if my /= 4095 then my <= my + 1; end if;
+            end if;
+        end if;
+    end process;
+
+    process (mx, my, marker_sync)
+        variable bi : integer;
+    begin
+        mk_on <= '0';
+        bi := 0;
+        if my >= 16 and my < 32 then
+            if mx >= 16 and mx < 32 then mk_on <= '1'; bi := 2; end if;
+            if mx >= 40 and mx < 56 then mk_on <= '1'; bi := 1; end if;
+            if mx >= 64 and mx < 80 then mk_on <= '1'; bi := 0; end if;
+        end if;
+        if marker_sync(3 + bi) = '1' then
+            mk_val <= x"FF";
+        else
+            mk_val <= x"40";
+        end if;
+    end process;
+
+    red_m   <= mk_val when mk_on = '1' else red_s;
+    green_m <= mk_val when mk_on = '1' else green_s;
+    blue_m  <= mk_val when mk_on = '1' else blue_s;
+
     hs_wire <= not hs_d when HSYNC_NEG else hs_d;
     vs_wire <= not vs_d when VSYNC_NEG else vs_d;
     ctl_b   <= vs_wire & hs_wire;
@@ -168,9 +227,9 @@ begin
     process (clk_pixel)
     begin
         if rising_edge(clk_pixel) then
-            r_reg     <= red_s;
-            g_reg     <= green_s;
-            b_reg     <= blue_s;
+            r_reg     <= red_m;
+            g_reg     <= green_m;
+            b_reg     <= blue_m;
             blank_reg <= not de_d;
             hs_reg    <= hs_wire;
             vs_reg    <= vs_wire;
@@ -191,7 +250,7 @@ begin
     encode_b : entity work.encoder
         port map (
             CLK     => clk_pixel,
-            DATA    => blue_s,
+            DATA    => blue_m,
             C       => ctl_b,
             VDE     => de_d,
             ENCODED => enc_b
@@ -200,7 +259,7 @@ begin
     encode_g : entity work.encoder
         port map (
             CLK     => clk_pixel,
-            DATA    => green_s,
+            DATA    => green_m,
             C       => "00",
             VDE     => de_d,
             ENCODED => enc_g
@@ -209,7 +268,7 @@ begin
     encode_r : entity work.encoder
         port map (
             CLK     => clk_pixel,
-            DATA    => red_s,
+            DATA    => red_m,
             C       => "00",
             VDE     => de_d,
             ENCODED => enc_r
