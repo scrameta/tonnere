@@ -1416,10 +1416,11 @@ PORTA_gen:
     -- that all keep the 27 MHz ED pixel clock (firmware: only HDMI, DVI and
     -- VGA use STANDARD_ED; RGB/scandouble/svideo/composite switch Si5351 to
     -- the 28.4/28.6 MHz original clocks). Keys: H/D/V, X = scanlines, Z = csync.
-    --   H        000 normal (ones left-aligned)
+    --   H        110 normal, ladder 0->1 half a bit late (default: the
+    --                firmware starts in HDMI with scanlines/csync off)
     --   D        100 ones centred
     --   V        101 ones spread evenly
-    --   H + X    110 normal, ladder 0->1 half a bit late
+    --   H + X    000 normal (ones left-aligned), for comparison
     --   D + X    111 normal, ladder 1->0 half a bit late
     --   V + X    001 pattern pin held low
     --   H + Z    010 pattern of 7 - lsbs
@@ -1431,7 +1432,7 @@ PORTA_gen:
       VDAC_LSB_MODE <= "000";
       if scanlines = '1' and csync = '0' then
         case video_mode is
-          when "011" => VDAC_LSB_MODE <= "110";
+          when "011" => VDAC_LSB_MODE <= "000";
           when "100" => VDAC_LSB_MODE <= "111";
           when "101" => VDAC_LSB_MODE <= "001";
           when others => null;
@@ -1445,6 +1446,7 @@ PORTA_gen:
         end case;
       elsif csync = '0' and scanlines = '0' then
         case video_mode is
+          when "011" => VDAC_LSB_MODE <= "110";
           when "100" => VDAC_LSB_MODE <= "100";
           when "101" => VDAC_LSB_MODE <= "101";
           when others => null;
