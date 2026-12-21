@@ -1427,6 +1427,8 @@ PORTA_gen:
     --   D + Z    011 pattern pin held high
     --   V + Z    001 pattern pin held low
     --   anything else 000
+    -- F12 N (NTSC, still 27 MHz in ED) switches the picture to a full-screen
+    -- ramp for scoping, P back to the test pattern.
     process(video_mode, scanlines, csync)
     begin
       VDAC_LSB_MODE <= "000";
@@ -1464,6 +1466,7 @@ PORTA_gen:
         clk_hdmi  => CLK_HDMI,
         reset_n   => hdmi_lock,
         marker    => VDAC_LSB_MODE,
+        full_ramp => not(PAL),          -- F12 N: full-screen ramp, P: pattern
         r         => DAC_R,
         g         => DAC_G,
         b         => DAC_B,

@@ -33,6 +33,9 @@ entity video_test_source is
         -- shown as three blocks at the top left (bit 2 first): white = 1,
         -- dark grey = 0. Quasi-static, synchronised here.
         marker    : in  std_logic_vector(2 downto 0) := "000";
+        -- '1': every active line is the same grey ramp, x/4 across the full
+        -- width (4 px per code), no border/marker. For a scope on hsync.
+        full_ramp : in  std_logic := '0';
 
         -- analogue DAC side (clk_pixel domain)
         r         : out std_logic_vector(7 downto 0);
@@ -85,6 +88,8 @@ architecture rtl of video_test_source is
 
     -- marker overlay
     signal marker_sync : std_logic_vector(5 downto 0) := (others => '0');
+    signal ramp_sync   : std_logic_vector(1 downto 0) := (others => '0');
+    signal ramp_val    : std_logic_vector(7 downto 0);
     signal de_prev     : std_logic := '0';
     signal vs_prev     : std_logic := '0';
     signal mx          : integer range 0 to 4095 := 0;
@@ -180,6 +185,7 @@ begin
     begin
         if rising_edge(clk_pixel) then
             marker_sync <= marker_sync(2 downto 0) & marker;
+            ramp_sync   <= ramp_sync(0) & full_ramp;
             de_prev <= de_d;
             vs_prev <= vs_d;
             if de_d = '1' then
@@ -212,9 +218,15 @@ begin
         end if;
     end process;
 
-    red_m   <= mk_val when mk_on = '1' else red_s;
-    green_m <= mk_val when mk_on = '1' else green_s;
-    blue_m  <= mk_val when mk_on = '1' else blue_s;
+    ramp_val <= std_logic_vector(to_unsigned(mx / 4, 8)) when de_d = '1' and mx < 1024
+                else (others => '0');
+
+    red_m   <= ramp_val when ramp_sync(1) = '1' else
+               mk_val   when mk_on = '1'        else red_s;
+    green_m <= ramp_val when ramp_sync(1) = '1' else
+               mk_val   when mk_on = '1'        else green_s;
+    blue_m  <= ramp_val when ramp_sync(1) = '1' else
+               mk_val   when mk_on = '1'        else blue_s;
 
     hs_wire <= not hs_d when HSYNC_NEG else hs_d;
     vs_wire <= not vs_d when VSYNC_NEG else vs_d;
