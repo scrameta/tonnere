@@ -1415,7 +1415,8 @@ PORTA_gen:
     -- The menu's video output setting picks what the 0.61 pattern pin
     -- VDAC_x(0) does, without changing the pixel clock:
     --   000 normal (ones left-aligned), 001 held low, 010 pattern of 7-lsbs,
-    --   011 held high, 100 ones centred, 101 ones spread evenly, 11x normal.
+    --   011 held high, 100 ones centred, 101 ones spread evenly,
+    --   110 normal + ladder 0->1 half a bit late, 111 normal + 1->0 late.
     VDAC_LSB_MODE <= video_mode;
 
     video_test : entity work.video_test_source

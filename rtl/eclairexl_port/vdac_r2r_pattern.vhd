@@ -57,7 +57,8 @@ entity vdac_r2r_pattern is
         --   000 normal: ones left-aligned in the symbol  001 held low
         --   010 normal pattern of 7 - lsbs               011 held high
         --   100 ones centred in the symbol               101 ones spread evenly
-        --   others normal
+        --   110 normal, ladder 0->1 switches half a bit late
+        --   111 normal, ladder 1->0 switches half a bit late
         lsb_mode    : in  std_logic_vector(2 downto 0) := "000";
         dac_r       : out std_logic_vector(5 downto 0);
         dac_g       : out std_logic_vector(5 downto 0);
@@ -187,6 +188,9 @@ architecture rtl of vdac_r2r_pattern is
 
     -- clk_pattern domain
     signal tog_s        : std_logic_vector(2 downto 0) := (others => '0');
+    signal mode_pt_sync : std_logic_vector(5 downto 0) := (others => '0');
+    signal rise_late    : std_logic := '0';
+    signal fall_late    : std_logic := '0';
     signal ph_reg       : integer range 0 to N-1 := 0;
     signal locked_reg   : std_logic := '0';
     signal ring_al      : std_logic_vector(N-1 downto 0) := (others => '0');
@@ -240,9 +244,13 @@ begin
         variable edge_v  : boolean;
         variable relock  : boolean;
         variable sym_v   : t_sym;
+        variable old_v   : std_logic;
     begin
         if rst_n = '0' then
             tog_s      <= (others => '0');
+            mode_pt_sync <= (others => '0');
+            rise_late  <= '0';
+            fall_late  <= '0';
             ph_reg     <= 0;
             locked_reg <= '0';
             ring_al    <= (others => '0');
@@ -255,6 +263,9 @@ begin
             shift_reg  <= (others => (others => '0'));
         elsif rising_edge(clk_pattern) then
             tog_s <= tog_s(1 downto 0) & tog_reg;
+            mode_pt_sync <= mode_pt_sync(2 downto 0) & lsb_mode;
+            if mode_pt_sync(5 downto 3) = "110" then rise_late <= '1'; else rise_late <= '0'; end if;
+            if mode_pt_sync(5 downto 3) = "111" then fall_late <= '1'; else fall_late <= '0'; end if;
 
             -- Lock once. Relock only if the toggle edge is off by more than
             -- the +-1 cycle a sample right on a clock edge can give.
@@ -295,6 +306,21 @@ begin
                     sym_v := syms_b(i);
                 else
                     sym_v := syms_a(i);
+                end if;
+                -- Ladder pins only: the first half-bit of a new symbol can
+                -- keep the old level on a rising (or falling) edge, i.e. that
+                -- edge moves half a bit later. old = last half-bit sent.
+                if (i mod 6) /= 0 then
+                    if ring_al(0) = '1' then
+                        old_v := shift_reg(i)(1);
+                    else
+                        old_v := shift_reg(i)(2);
+                    end if;
+                    if rise_late = '1' then
+                        sym_v(0) := sym_v(0) and old_v;
+                    elsif fall_late = '1' then
+                        sym_v(0) := sym_v(0) or old_v;
+                    end if;
                 end if;
                 if ring_al(0) = '1' then
                     shift_reg(i) <= '0' & sym_v;
