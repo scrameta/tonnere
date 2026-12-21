@@ -495,6 +495,7 @@ architecture vhdl of tonnere is
   signal HDMI_TMDS_H : std_logic_vector(7 downto 0);
   signal HDMI_TMDS_L : std_logic_vector(7 downto 0);
   signal VDAC_LSB_MODE : std_logic_vector(2 downto 0);
+  signal VIDEO_TEST_STEPS : std_logic;
 
   -- AUDIO
   signal AUDIO_L_PCM : std_logic_vector(15 downto 0);
@@ -1428,7 +1429,9 @@ PORTA_gen:
     --   V + Z    001 pattern pin held low
     --   anything else 000
     -- F12 N (NTSC, still 27 MHz in ED) switches the picture to a full-screen
-    -- ramp for scoping, P back to the test pattern.
+    -- ramp for scoping, P back to the test pattern. N with V gives the
+    -- isolated-bit step screen instead of the ramp.
+    VIDEO_TEST_STEPS <= '1' when video_mode = "101" else '0';
     process(video_mode, scanlines, csync)
     begin
       VDAC_LSB_MODE <= "000";
@@ -1467,6 +1470,7 @@ PORTA_gen:
         reset_n   => hdmi_lock,
         marker    => VDAC_LSB_MODE,
         full_ramp => not(PAL),          -- F12 N: full-screen ramp, P: pattern
+        full_steps => VIDEO_TEST_STEPS, -- F12 N + V: isolated-bit steps instead
         r         => DAC_R,
         g         => DAC_G,
         b         => DAC_B,
