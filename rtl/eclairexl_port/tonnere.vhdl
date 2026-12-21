@@ -1412,14 +1412,47 @@ PORTA_gen:
   end generate;
 
   gen_video_test : if VIDEO_TEST /= 0 generate
-    -- The menu's video output setting picks what the 0.61 pattern pin
-    -- VDAC_x(0) does, without changing the pixel clock:
-    --   000 normal (ones left-aligned), 001 held low, 010 pattern of 7-lsbs,
-    --   011 held high, 100 ones centred, 101 ones spread evenly,
-    --   110 normal + ladder 0->1 half a bit late, 111 normal + 1->0 late.
-    VDAC_LSB_MODE <= video_mode;
+    -- VDAC test mode for vdac_r2r_pattern, picked from F12 menu settings
+    -- that all keep the 27 MHz ED pixel clock (firmware: only HDMI, DVI and
+    -- VGA use STANDARD_ED; RGB/scandouble/svideo/composite switch Si5351 to
+    -- the 28.4/28.6 MHz original clocks). Keys: H/D/V, X = scanlines, Z = csync.
+    --   H        000 normal (ones left-aligned)
+    --   D        100 ones centred
+    --   V        101 ones spread evenly
+    --   H + X    110 normal, ladder 0->1 half a bit late
+    --   D + X    111 normal, ladder 1->0 half a bit late
+    --   V + X    001 pattern pin held low
+    --   H + Z    010 pattern of 7 - lsbs
+    --   D + Z    011 pattern pin held high
+    --   V + Z    001 pattern pin held low
+    --   anything else 000
+    process(video_mode, scanlines, csync)
+    begin
+      VDAC_LSB_MODE <= "000";
+      if scanlines = '1' and csync = '0' then
+        case video_mode is
+          when "011" => VDAC_LSB_MODE <= "110";
+          when "100" => VDAC_LSB_MODE <= "111";
+          when "101" => VDAC_LSB_MODE <= "001";
+          when others => null;
+        end case;
+      elsif csync = '1' and scanlines = '0' then
+        case video_mode is
+          when "011" => VDAC_LSB_MODE <= "010";
+          when "100" => VDAC_LSB_MODE <= "011";
+          when "101" => VDAC_LSB_MODE <= "001";
+          when others => null;
+        end case;
+      elsif csync = '0' and scanlines = '0' then
+        case video_mode is
+          when "100" => VDAC_LSB_MODE <= "100";
+          when "101" => VDAC_LSB_MODE <= "101";
+          when others => null;
+        end case;
+      end if;
+    end process;
 
-    video_test : entity work.video_test_source
+    video_test_inst : entity work.video_test_source
       generic map (
         MODE     => VIDEO_TEST_MODE,
         LSB_BAND => true
