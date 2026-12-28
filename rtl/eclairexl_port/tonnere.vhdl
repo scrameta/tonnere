@@ -278,7 +278,14 @@ architecture vhdl of tonnere is
 
   constant GENERIC_INTERNAL_ROM : integer := 1;      -- 16k os+basic (block RAM)
   constant GENERIC_INTERNAL_RAM : integer := 524288;      -- RAM is external SRAM2 now
-  constant GENERIC_SID          : integer := 0;
+  constant GENERIC_SID          : integer := 1;      -- PokeyMAX's two SIDs, needs cycle_length 32
+  -- PokeyMAX: 1 to include, see atari800core
+  constant GENERIC_QUAD          : integer := 1;
+  constant GENERIC_PSG           : integer := 1;
+  constant GENERIC_SAMPLE        : integer := 1; -- sample RAM in SDRAM
+  constant GENERIC_COPPER        : integer := 1; -- 2K of the sample RAM in block RAM
+  constant GENERIC_SIO_FIFO      : integer := 1;
+  constant GENERIC_AUDIO_ROUTING : integer := 1;
 
   ---------------------------------------------------------------------------
   -- Components  (only those still used on Tonnere)
@@ -477,8 +484,6 @@ architecture vhdl of tonnere is
   -- AUDIO
   signal AUDIO_L_PCM : std_logic_vector(15 downto 0);
   signal AUDIO_R_PCM : std_logic_vector(15 downto 0);
-  signal AUDIO_L_PCM_SIGNED : signed(15 downto 0);
-  signal AUDIO_R_PCM_SIGNED : signed(15 downto 0);
 
   -- dma/virtual drive
   signal DMA_ADDR_FETCH : std_logic_vector(23 downto 0);
@@ -1028,7 +1033,15 @@ PORTA_gen:
       palette => 0,
       internal_ram => GENERIC_INTERNAL_RAM,
       freezer_debug => 1,
-      sid => GENERIC_SID
+      sid => GENERIC_SID,
+      quad => GENERIC_QUAD,
+      psg => GENERIC_PSG,
+      sample => GENERIC_SAMPLE,
+      copper => GENERIC_COPPER,
+      sample_ram_fast_bits => 11*GENERIC_COPPER, -- 2K in block RAM for the copper
+      sio_fifo => GENERIC_SIO_FIFO,
+      audio_routing => GENERIC_AUDIO_ROUTING,
+      pokeymax_version => "TONNERE "
     )
     PORT MAP (
       CLK => CLK,
@@ -1303,17 +1316,15 @@ PORTA_gen:
   ---------------------------------------------------------------------------
   -- AUDIO : core PCM -> I2S -> PCM5102A 
   ---------------------------------------------------------------------------
-  AUDIO_L_PCM_SIGNED <= signed(not(AUDIO_L_PCM(15))&AUDIO_L_PCM(14 downto 0));
-  AUDIO_R_PCM_SIGNED <= signed(not(AUDIO_R_PCM(15))&AUDIO_R_PCM(14 downto 0));
-
+  -- The core's audio is signed and low passed, as I2S, HDMI and S/PDIF want.
   audio_codec_data : entity work.i2smaster
     PORT MAP(
       CLK => CLK1_536,
       RESET_N => MASTER_RESET_N,
       BCLK => FPGAAUD_BCK,
       DACLRC => FPGAAUD_LR,
-      LEFT_IN => std_logic_vector(AUDIO_L_PCM_SIGNED),
-      RIGHT_IN => std_logic_vector(AUDIO_R_PCM_SIGNED),
+      LEFT_IN => AUDIO_L_PCM,
+      RIGHT_IN => AUDIO_R_PCM,
       DACDAT => FPGAAUD_DATA
     );
 
@@ -1494,14 +1505,11 @@ PORTA_gen:
     FPGAAUD_SPDIF <= 'Z';
   end generate gen_spdif_051;
 
-  -- 0.61: low pass the 1.79MHz PCM, hand it to the 6.144MHz domain, encode
-  -- as 48kHz S/PDIF.
+  -- 0.61: hand the PCM to the 6.144MHz domain, encode as 48kHz S/PDIF. The
+  -- core has low passed it already.
   -- NOTE: first 0.61 boards have U1 supply and data pins swapped. Rework the
   -- board before loading a 0.61 core, or this drives the LED supply input.
   gen_spdif_061 : if BOARD_REV /= 51 generate
-    signal audio_l_filtered : unsigned(15 downto 0);
-    signal audio_r_filtered : unsigned(15 downto 0);
-
     -- clk domain: hold registers + toggle, updated every 16 PCM samples
     signal spdif_div      : unsigned(3 downto 0) := (others=>'0');
     signal spdif_hold_l   : std_logic_vector(15 downto 0) := (others=>'0');
@@ -1514,36 +1522,19 @@ PORTA_gen:
     signal spdif_r        : std_logic_vector(23 downto 0) := (others=>'0');
     signal spdif_out      : std_logic;
   begin
-    filter_left : entity work.simple_low_pass_filter_unsigned
-      port map (
-        CLK       => clk,
-        AUDIO_IN  => unsigned(AUDIO_L_PCM),
-        SAMPLE_IN => enable_179_early,
-        AUDIO_OUT => audio_l_filtered
-      );
-
-    filter_right : entity work.simple_low_pass_filter_unsigned
-      port map (
-        CLK       => clk,
-        AUDIO_IN  => unsigned(AUDIO_R_PCM),
-        SAMPLE_IN => enable_179_early,
-        AUDIO_OUT => audio_r_filtered
-      );
-
     -- Clock domain crossing. The hold registers only change in the same clk
     -- cycle as the toggle, then stay put for 16 x 1.79MHz (~9us, ~110kHz,
     -- still above the 48kHz frame rate). The 6.144MHz side syncs the toggle
     -- through two flops and copies the hold registers on its edge, by which
     -- time they have been stable for at least two 6.144MHz periods.
-    -- Converts offset binary to two's complement on the way.
     process(clk)
     begin
       if rising_edge(clk) then
         if enable_179_early = '1' then
           spdif_div <= spdif_div + 1;
           if spdif_div = 0 then
-            spdif_hold_l <= not(audio_l_filtered(15)) & std_logic_vector(audio_l_filtered(14 downto 0));
-            spdif_hold_r <= not(audio_r_filtered(15)) & std_logic_vector(audio_r_filtered(14 downto 0));
+            spdif_hold_l <= AUDIO_L_PCM;
+            spdif_hold_r <= AUDIO_R_PCM;
             spdif_toggle <= not(spdif_toggle);
           end if;
         end if;

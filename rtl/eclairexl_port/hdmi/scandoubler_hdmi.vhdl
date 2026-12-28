@@ -243,10 +243,10 @@ port map
 		q		=> out_colour_raw
 	);
 
--- Audio should be signed
+-- Audio should be signed, as it is from the core
 
-audio_left_signed  <= std_logic_vector(to_signed(to_integer(unsigned(audio_left))-32768,16));
-audio_right_signed <= std_logic_vector(to_signed(to_integer(unsigned(audio_right))-32768,16));
+audio_left_signed  <= audio_left;
+audio_right_signed <= audio_right;
 
 --------------------------------------------------------
 -- Output side
