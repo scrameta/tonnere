@@ -69,6 +69,7 @@ ARCHITECTURE vhdl OF sram_registered IS
 	signal toggle_next, toggle_reg : std_logic;
 
 	-- clk_fast domain
+	signal reset_fast_n : std_logic;
 	signal toggle_fast_next, toggle_fast_reg : std_logic;
 	signal phase_next, phase_reg : unsigned(1 downto 0); -- which quarter of the clk cycle we are in, from 1
 	signal we_n_next, we_n_reg : std_logic;
@@ -124,9 +125,12 @@ BEGIN
 	end process;
 
 	-- clk_fast domain. toggle_reg flips on every clk edge; the first clk_fast edge to see it is E+T/4.
-	process(clk_fast,reset_n)
+	reset_release_fast : entity work.reset_release
+		port map (clk=>clk_fast, reset_n=>reset_n, reset_n_out=>reset_fast_n);
+
+	process(clk_fast,reset_fast_n)
 	begin
-		if (reset_n = '0') then
+		if (reset_fast_n = '0') then
 			toggle_fast_reg <= '0';
 			phase_reg <= (others=>'0');
 			we_n_reg <= '1';

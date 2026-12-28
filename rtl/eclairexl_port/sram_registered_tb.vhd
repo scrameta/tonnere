@@ -1,7 +1,7 @@
 -- sram_registered.vhdl testbench: random back to back reads and writes, issued the way VBXE does (address only
 -- valid with request, next request in the cycle where complete is high), against an async SRAM model that checks
 -- address/data setup and hold, WE width and DQ contention.
--- ghdl -a --std=08 sram_registered.vhdl sram_registered_tb.vhd && ghdl -e --std=08 tb && ghdl -r --std=08 tb
+-- ghdl -a --std=08 reset_release.vhdl sram_registered.vhdl sram_registered_tb.vhd && ghdl -e --std=08 tb && ghdl -r --std=08 tb
 library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all; use ieee.math_real.all;
 entity tb is end;
 architecture t of tb is
