@@ -154,6 +154,7 @@ set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_envelope_generator.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_exp_rom.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_ext_phase.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_host_interface.vhd
+set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_image.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_mem.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_mem_packed.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_noise_generator.vhd
@@ -272,7 +273,6 @@ set_global_assignment -name VHDL_FILE encoder.vhd
 set_global_assignment -name QIP_FILE altddio_out1.qip
 set_global_assignment -name VHDL_FILE i2smaster.vhdl
 set_global_assignment -name VHDL_FILE spdif_transmitter.vhdl
-set_global_assignment -name VHDL_FILE simple_low_pass_filter_unsigned.vhdl
 set_global_assignment -name VHDL_FILE ddr_pattern_gen.vhd
 set_global_assignment -name VHDL_FILE reset_release.vhdl
 set_global_assignment -name VHDL_FILE fsmc_adaptor.vhdl
