@@ -279,6 +279,13 @@ architecture vhdl of tonnere is
   constant GENERIC_INTERNAL_ROM : integer := 1;      -- 16k os+basic (block RAM)
   constant GENERIC_INTERNAL_RAM : integer := 524288;      -- RAM is external SRAM2 now
   constant GENERIC_SID          : integer := 0;
+  -- PokeyMAX: 1 to include, see atari800core
+  constant GENERIC_QUAD          : integer := 1;
+  constant GENERIC_PSG           : integer := 1;
+  constant GENERIC_SAMPLE        : integer := 1; -- sample RAM in SDRAM
+  constant GENERIC_COPPER        : integer := 1; -- 2K of the sample RAM in block RAM
+  constant GENERIC_SIO_FIFO      : integer := 1;
+  constant GENERIC_AUDIO_ROUTING : integer := 1;
 
   ---------------------------------------------------------------------------
   -- Components  (only those still used on Tonnere)
@@ -477,8 +484,8 @@ architecture vhdl of tonnere is
   -- AUDIO
   signal AUDIO_L_PCM : std_logic_vector(15 downto 0);
   signal AUDIO_R_PCM : std_logic_vector(15 downto 0);
-  signal AUDIO_L_PCM_SIGNED : signed(15 downto 0);
-  signal AUDIO_R_PCM_SIGNED : signed(15 downto 0);
+  signal AUDIO_L_PCM_UNSIGNED : unsigned(15 downto 0);
+  signal AUDIO_R_PCM_UNSIGNED : unsigned(15 downto 0);
 
   -- dma/virtual drive
   signal DMA_ADDR_FETCH : std_logic_vector(23 downto 0);
@@ -1028,7 +1035,15 @@ PORTA_gen:
       palette => 0,
       internal_ram => GENERIC_INTERNAL_RAM,
       freezer_debug => 1,
-      sid => GENERIC_SID
+      sid => GENERIC_SID,
+      quad => GENERIC_QUAD,
+      psg => GENERIC_PSG,
+      sample => GENERIC_SAMPLE,
+      copper => GENERIC_COPPER,
+      sample_ram_fast_bits => 11*GENERIC_COPPER, -- 2K in block RAM for the copper
+      sio_fifo => GENERIC_SIO_FIFO,
+      audio_routing => GENERIC_AUDIO_ROUTING,
+      pokeymax_version => "TONNERE "
     )
     PORT MAP (
       CLK => CLK,
@@ -1303,8 +1318,9 @@ PORTA_gen:
   ---------------------------------------------------------------------------
   -- AUDIO : core PCM -> I2S -> PCM5102A 
   ---------------------------------------------------------------------------
-  AUDIO_L_PCM_SIGNED <= signed(not(AUDIO_L_PCM(15))&AUDIO_L_PCM(14 downto 0));
-  AUDIO_R_PCM_SIGNED <= signed(not(AUDIO_R_PCM(15))&AUDIO_R_PCM(14 downto 0));
+  -- The core's audio is signed, as I2S and HDMI want. The S/PDIF filter wants offset binary.
+  AUDIO_L_PCM_UNSIGNED <= unsigned(not(AUDIO_L_PCM(15))&AUDIO_L_PCM(14 downto 0));
+  AUDIO_R_PCM_UNSIGNED <= unsigned(not(AUDIO_R_PCM(15))&AUDIO_R_PCM(14 downto 0));
 
   audio_codec_data : entity work.i2smaster
     PORT MAP(
@@ -1312,8 +1328,8 @@ PORTA_gen:
       RESET_N => MASTER_RESET_N,
       BCLK => FPGAAUD_BCK,
       DACLRC => FPGAAUD_LR,
-      LEFT_IN => std_logic_vector(AUDIO_L_PCM_SIGNED),
-      RIGHT_IN => std_logic_vector(AUDIO_R_PCM_SIGNED),
+      LEFT_IN => AUDIO_L_PCM,
+      RIGHT_IN => AUDIO_R_PCM,
       DACDAT => FPGAAUD_DATA
     );
 
@@ -1517,7 +1533,7 @@ PORTA_gen:
     filter_left : entity work.simple_low_pass_filter_unsigned
       port map (
         CLK       => clk,
-        AUDIO_IN  => unsigned(AUDIO_L_PCM),
+        AUDIO_IN  => AUDIO_L_PCM_UNSIGNED,
         SAMPLE_IN => enable_179_early,
         AUDIO_OUT => audio_l_filtered
       );
@@ -1525,7 +1541,7 @@ PORTA_gen:
     filter_right : entity work.simple_low_pass_filter_unsigned
       port map (
         CLK       => clk,
-        AUDIO_IN  => unsigned(AUDIO_R_PCM),
+        AUDIO_IN  => AUDIO_R_PCM_UNSIGNED,
         SAMPLE_IN => enable_179_early,
         AUDIO_OUT => audio_r_filtered
       );
