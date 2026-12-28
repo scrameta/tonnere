@@ -461,13 +461,13 @@ static void test_machine_config_and_reboot(void)
     CHECK_EQ_U32(fake_fpga_get_reg(REG_PERFORMANCE),
                  (uint16_t)(8u | (1u << PERF_VBL_RESTRICT_BIT)));
 
-    /* System switch XL 4MB -> 400/800 clamps RAM select to 4 (52K) */
+    /* System switch XL 4MB -> 400/800 clamps RAM select to 5 (4MB Axlon) */
     machine_set_system(0, 7);
     CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 7u);
     CHECK_EQ_U32((unsigned)(fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_ATARI800_BIT)), 0u);
     machine_set_system(1, 7);
-    CHECK_EQ_U32(machine_get_ram_select(), 4u);
-    CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 4u);
+    CHECK_EQ_U32(machine_get_ram_select(), 5u);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_RAMCONFIG), 5u);
     CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_ATARI800_BIT)) != 0);
 
     /* Video mode RGB NTSC switches Si5351 to STANDARD_ORIGINAL / REFRESH_NTSC_60 */

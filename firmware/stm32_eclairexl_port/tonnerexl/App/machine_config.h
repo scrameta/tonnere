@@ -32,7 +32,7 @@ enum machine_video_mode {
 
 /* RAM select upper bounds (exact match to address_decoder.vhdl ram_select). */
 #define MACHINE_MAX_RAM_XL   7u   /* 0=64K .. 6=1MB, 7=4MB */
-#define MACHINE_MAX_RAM_800  4u   /* 0=8K .. 4=52K         */
+#define MACHINE_MAX_RAM_800  5u   /* 0=8K .. 4=52K, 5=4MB Axlon */
 
 /* Drive turbo index bounds (0=Standard, 1=Fast(6) .. 7=Fast(0)). */
 #define MACHINE_MAX_DRIVE_TURBO 7u
