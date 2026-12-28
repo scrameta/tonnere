@@ -42,6 +42,16 @@ set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_OE_N
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM2_D[*]
 set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to SRAM2_D[*]
 
+# VBXE RAM: external async SRAM1 (sram_registered.vhdl). All of its outputs come straight from
+# registers, and its write timing relies on them being in the IOEs.
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_A[*]
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_LB_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_UB_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_W_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_OE_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_D[*]
+set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to SRAM1_D[*]
+
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2P
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2N
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D1P
@@ -100,13 +110,14 @@ set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
 set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to SIO_MOTOR
 
 set_global_assignment -name VHDL_FILE sram.vhdl
+set_global_assignment -name VHDL_FILE sram_registered.vhdl
 set_global_assignment -name QIP_FILE components/fifo_cyclone10LP/fifo_transmit.qip
 set_global_assignment -name SOURCE_FILE components/fifo_cyclone10LP/fifo_transmit.cmp
 set_global_assignment -name QIP_FILE components/fifo_cyclone10LP/fifo_receive.qip
 set_global_assignment -name SOURCE_FILE components/fifo_cyclone10LP/fifo_receive.cmp
 set_global_assignment -name VHDL_FILE components/i2c_master.vhd
 set_global_assignment -name VHDL_FILE zpu/sio_handler.vhdl
-set_global_assignment -name VHDL_FILE components/scandoubler.vhdl
+set_global_assignment -name VHDL_FILE components/scandoubler_rgb.vhdl
 set_global_assignment -name VHDL_FILE hdmi/scandoubler_hdmi.vhdl
 set_global_assignment -name VERILOG_FILE hdmi/infopacketstate.v
 set_global_assignment -name VHDL_FILE hdmi/hdmidelay.vhd
@@ -210,6 +221,10 @@ set_global_assignment -name VHDL_FILE a8core/atari800core_simple_sdram.vhd
 set_global_assignment -name VHDL_FILE a8core/simple_counter.vhdl
 set_global_assignment -name VHDL_FILE a8core/reg_file.vhdl
 set_global_assignment -name VHDL_FILE a8core/gtia_priority.vhdl
+set_global_assignment -name VHDL_FILE a8core/gtia_priority_store.vhdl
+set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe.vhdl
+set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe_blitter.vhdl
+set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe_ram.vhdl
 set_global_assignment -name VHDL_FILE a8core/gtia_player.vhdl
 set_global_assignment -name VHDL_FILE a8core/antic_counter.vhdl
 set_global_assignment -name VHDL_FILE a8core/os8.vhdl

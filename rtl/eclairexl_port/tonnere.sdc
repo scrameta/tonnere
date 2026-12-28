@@ -56,6 +56,18 @@ set_max_delay -from [get_registers {*sram1|wr_addr_reg[*] *sram1|wr_lb_n_reg *sr
 set_input_delay -clock $sram_clk -max 11.0 [get_ports {SRAM2_D[*]}]
 set_input_delay -clock $sram_clk -min  1.5 [get_ports {SRAM2_D[*]}]
 
+# ---------------------------------------------------------------------------
+# VBXE RAM: external async SRAM1 (10ns), driven by sram_registered.vhdl.
+# Its outputs are all IOE registers, so writes are timed by construction.
+# Reads have two clk cycles from the address register to the capture edge.
+# Data is at the pin no later than 17.0ns after the first edge: IOE clock-to-pin
+# (~5ns) + tAA 10ns + board. OE falls T/4 later but tDOE is only 4.5ns.
+# ---------------------------------------------------------------------------
+set_input_delay -clock $sram_clk -max 17.0 [get_ports {SRAM1_D[*]}]
+set_input_delay -clock $sram_clk -min  1.5 [get_ports {SRAM1_D[*]}]
+set_multicycle_path -setup -end 2 -from [get_ports {SRAM1_D[*]}]
+set_multicycle_path -hold  -end 1 -from [get_ports {SRAM1_D[*]}]
+
 # Waive port rate check on DAC outputs.
 # Slow/100C model is overly pessimistic for 5-40C operating range.
 # THS7316 36MHz reconstruction filter absorbs any marginal edge timing.

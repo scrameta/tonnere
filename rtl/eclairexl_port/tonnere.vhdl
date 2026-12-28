@@ -287,6 +287,7 @@ architecture vhdl of tonnere is
   constant GENERIC_AMY           : integer := 1;
   constant GENERIC_SIO_FIFO      : integer := 1;
   constant GENERIC_AUDIO_ROUTING : integer := 1;
+  constant GENERIC_VBXE          : integer := 1; -- VBXE, with its 512K in SRAM1
 
   ---------------------------------------------------------------------------
   -- Components  (only those still used on Tonnere)
@@ -562,7 +563,27 @@ architecture vhdl of tonnere is
   -- scandoubler
   signal half_scandouble_enable_reg : std_logic;
   signal half_scandouble_enable_next : std_logic;
-  signal ATARI_COLOUR : std_logic_vector(7 downto 0);
+  signal COLOUR_R : std_logic_vector(7 downto 0);
+  signal COLOUR_G : std_logic_vector(7 downto 0);
+  signal COLOUR_B : std_logic_vector(7 downto 0);
+  signal GTIA_COLOUR : std_logic_vector(7 downto 0); -- hue and luma, without VBXE
+
+  -- VBXE settings
+  signal VBXE_SWITCH : std_logic;
+  signal VBXE_REG_BASE : std_logic;
+  signal VBXE_VER_127 : std_logic;
+  signal VBXE_TURBO : std_logic;
+  signal GTIA_CLIP_SIDES : std_logic;
+  signal GTIA_XCOLOR : std_logic;
+
+  -- VBXE RAM
+  signal vbxe_vram_addr : std_logic_vector(18 downto 0);
+  signal vbxe_vram_data : std_logic_vector(7 downto 0);
+  signal vbxe_vram_data_in : std_logic_vector(7 downto 0);
+  signal vbxe_vram_request : std_logic;
+  signal vbxe_vram_wr_en : std_logic;
+  signal vbxe_vram_request_complete : std_logic;
+  signal mmu_io_vbxe : std_logic; -- $D6xx/$D7xx access to VBXE, so not external
 
   -- freezer
   signal freezer_enable : std_logic;
@@ -717,12 +738,6 @@ begin
   -- S/PDIF: see gen_spdif_051/gen_spdif_061 at the end of the file.
   ESP_MISO  <= 'Z';                      -- TODO(tonnere): ESP32 SPI slave
 
-  -- Second SRAM chip and (for now) SRAM1: the ported core uses SDRAM only.
-  -- SRAM1 unused (atari RAM is on SRAM2). SRAM2 is driven by the sram instance.
-  SRAM1_A <= (others=>'0'); SRAM1_D <= (others=>'Z');
-  SRAM1_CE_N<='1'; SRAM1_OE_N<='1'; SRAM1_W_N<='1'; SRAM1_LB_N<='1'; SRAM1_UB_N<='1';
-  -- TODO(tonnere): map SRAM1 as additional/expanded RAM per the memory-map comments.
-
   ---------------------------------------------------------------------------
   -- SDRAM  (AS4C16M16SA). Same statemachine/generics as Eclaire.
   -- DATA_IN comes from PBI_WRITE_DATA (as Eclaire), not the simple_sdram
@@ -790,7 +805,7 @@ begin
     );
 
   ---------------------------------------------------------------------------
-  -- EXTERNAL RAM : atari main RAM -> SRAM2 (leave SRAM1 tied off)
+  -- EXTERNAL RAM : atari main RAM -> SRAM2 (SRAM1 is VBXE's, below)
   -- SRAM2 is a 512K x 16 (1MB) part: 19-bit word address SRAM2_A(18:0).
   -- BUT the core's RAM_ADDR is 19-bit BYTE address (18:0) = 256K words = 512KB,
   -- so only the low half of the chip is used. The wrapper emits an 18-bit word
@@ -819,6 +834,33 @@ begin
     );
   SRAM2_A(18) <= '0';                      -- core addresses only 256K words
   SRAM2_A(19) <= '0';                      -- spare (512Kx16 part)
+
+  ---------------------------------------------------------------------------
+  -- VBXE RAM -> SRAM1. 512KB, so half of the chip.
+  -- VBXE gives the address only with the request, and its timing has room for the
+  -- second read cycle at 32 clocks per Atari cycle.
+  ---------------------------------------------------------------------------
+  sram_vbxe : entity work.sram_registered
+    PORT MAP (
+      clk         => CLK,
+      clk_fast    => CLK224,
+      reset_n     => RESET_N,
+      request     => vbxe_vram_request,
+      wren        => vbxe_vram_wr_en,
+      address     => vbxe_vram_addr,
+      din         => vbxe_vram_data,
+      dout        => vbxe_vram_data_in,
+      complete    => vbxe_vram_request_complete,
+      SRAM_ADDR   => SRAM1_A(17 downto 0),
+      SRAM_CE_N   => SRAM1_CE_N,
+      SRAM_OE_N   => SRAM1_OE_N,
+      SRAM_WE_N   => SRAM1_W_N,
+      SRAM_LB_N   => SRAM1_LB_N,
+      SRAM_UB_N   => SRAM1_UB_N,
+      SRAM_DQ     => SRAM1_D
+    );
+  SRAM1_A(18) <= '0';
+  SRAM1_A(19) <= '0';
 
   ---------------------------------------------------------------------------
   -- JOYSTICK / PADDLES
@@ -874,6 +916,16 @@ PORTA_gen:
   ---------------------------------------------------------------------------
   pbi_disable <= antic_turbo when speed_6502="000001" else '1';
 
+  -- VBXE's registers at $D640-$D65F or $D740-$D75F are internal, don't take them from the PBI
+  process(VBXE_SWITCH,VBXE_REG_BASE,PBI_ADDR)
+  begin
+    mmu_io_vbxe <= '0';
+    if (GENERIC_VBXE=1 and VBXE_SWITCH='1' and PBI_ADDR(15 downto 9)="1101011"
+        and PBI_ADDR(8)=VBXE_REG_BASE and PBI_ADDR(7 downto 5)="010") then
+      mmu_io_vbxe <= '1';
+    end if;
+  end process;
+
   bus_adaptor : entity work.pbi6502
     PORT MAP (
       CLK => CLK,
@@ -889,6 +941,7 @@ PORTA_gen:
       TAKEOVER => pbi_takeover,
       RELEASE => pbi_release,
       DISABLE => pbi_disable,
+      MMU_IO_INT => mmu_io_vbxe,
       COMPLETE => pbi_request_complete,
       MPD_N => MPD_N,
       SNOOP_DATA_IN => snoop_data(7 downto 0),
@@ -963,7 +1016,7 @@ PORTA_gen:
   end process;
   half_scandouble_enable_next <= not(half_scandouble_enable_reg);
 
-  scandoubler_inst : entity work.scandoubler
+  scandoubler_inst : entity work.scandoubler_rgb
     GENERIC MAP ( video_bits => 8 )
     PORT MAP(
       CLK => CLK,
@@ -977,7 +1030,9 @@ PORTA_gen:
       hsync_in => VIDEO_HS,
       csync_in => VIDEO_CS,
       pal => PAL,
-      colour_in => ATARI_COLOUR,
+      colour_in_r => COLOUR_R,
+      colour_in_g => COLOUR_G,
+      colour_in_b => COLOUR_B,
       VSYNC => VIDEO_VSYNC,
       HSYNC => VIDEO_HSYNC,
       B => VIDEO_B,
@@ -1025,13 +1080,24 @@ PORTA_gen:
   end process;
 
   ---------------------------------------------------------------------------
+  -- VBXE settings. TODO(tonnere): from the user, through the STM32
+  ---------------------------------------------------------------------------
+  VBXE_SWITCH     <= '1'; -- on
+  VBXE_REG_BASE   <= '0'; -- registers at $D640 (0) or $D740 (1)
+  VBXE_VER_127    <= '1'; -- core version 1.26 (0) or 1.27 (1)
+  VBXE_TURBO      <= '0'; -- fast blitter, uses all the free RAM cycles
+  GTIA_CLIP_SIDES <= '0'; -- hide what Antic/GTIA show left and right of a wide playfield
+  GTIA_XCOLOR     <= '0'; -- 8 bit GTIA colour, and hue and luma of its own for high resolution
+
+  ---------------------------------------------------------------------------
   -- FULL ATARI CORE
   ---------------------------------------------------------------------------
   atari800 : entity work.atari800core
     GENERIC MAP (
       cycle_length => 32,
       video_bits => 8,
-      palette => 0,
+      palette => 1, -- RGB out
+      enable_vbxe => GENERIC_VBXE,
       internal_ram => GENERIC_INTERNAL_RAM,
       freezer_debug => 1,
       sid => GENERIC_SID,
@@ -1051,9 +1117,10 @@ PORTA_gen:
       VIDEO_VS => VIDEO_VS,
       VIDEO_HS => VIDEO_HS,
       VIDEO_CS => VIDEO_CS,
-      VIDEO_B => ATARI_COLOUR,
-      VIDEO_G => open,
-      VIDEO_R => open,
+      VIDEO_B => COLOUR_B,
+      VIDEO_G => COLOUR_G,
+      VIDEO_R => COLOUR_R,
+      GTIA_COLOUR => GTIA_COLOUR,
       VIDEO_BLANK => VIDEO_BLANK,
       VIDEO_BURST => VIDEO_BURST,
       VIDEO_START_OF_FIELD => open,
@@ -1144,6 +1211,18 @@ PORTA_gen:
       PAL => PAL,
       ROM_IN_RAM => ROM_IN_RAM,
       THROTTLE_COUNT_6502 => speed_6502,
+      VBXE_SWITCH => VBXE_SWITCH,
+      VBXE_REG_BASE => VBXE_REG_BASE,
+      VBXE_VER_127 => VBXE_VER_127,
+      VBXE_TURBO => VBXE_TURBO,
+      vbxe_vram_addr => vbxe_vram_addr,
+      vbxe_vram_data => vbxe_vram_data,
+      vbxe_vram_data_in => vbxe_vram_data_in,
+      vbxe_vram_request => vbxe_vram_request,
+      vbxe_vram_wr_en => vbxe_vram_wr_en,
+      vbxe_vram_request_complete => vbxe_vram_request_complete,
+      GTIA_CLIP_SIDES => GTIA_CLIP_SIDES,
+      GTIA_XCOLOR => GTIA_XCOLOR,
       TURBO_VBLANK_ONLY => turbo_vblank_only,
       HALT => pause_atari,
       ATARI800MODE => atari800mode,
@@ -1438,8 +1517,8 @@ PORTA_gen:
     PORT MAP (
       CLK => clk,
       RESET_N => reset_n,
-      brightness => ATARI_COLOUR(3 downto 0),
-      hue => ATARI_COLOUR(7 downto 4),
+      brightness => GTIA_COLOUR(3 downto 0),
+      hue => GTIA_COLOUR(7 downto 4),
       burst => VIDEO_BURST,
       blank => VIDEO_BLANK,
       sof => VIDEO_VS,
@@ -1464,7 +1543,9 @@ PORTA_gen:
       csync_on => csync,
       format => scandoubler_format,
       colour_enable => half_scandouble_enable_reg,
-      colour_in => atari_colour,
+      colour_in_r => COLOUR_R,
+      colour_in_g => COLOUR_G,
+      colour_in_b => COLOUR_B,
       vsync_in => VIDEO_VS,
       hsync_in => VIDEO_HS,
       CLK_HDMI_IN => CLK_HDMI_IN,
