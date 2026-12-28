@@ -88,6 +88,9 @@ end entity fsmc_adaptor;
 
 architecture vhdl of fsmc_adaptor is
 
+  -- RESET_N in the CLK_FAST domain
+  signal RESET_FAST_N       : std_logic;
+
   -- CDC synchroniser outputs (FSMC strobes into CLK_FAST domain)
   signal FSMC_NE_REG        : std_logic;
   signal FSMC_NOE_REG       : std_logic;
@@ -302,9 +305,12 @@ begin
   synchronizer_read_ready : entity work.synchronizer
     port map (clk=>CLK_FAST, raw=>READ_READY_SLOW_REG, sync=>READ_READY_REG);
 
-  process (CLK_FAST, RESET_N)
+  reset_release_fast : entity work.reset_release
+    port map (clk=>CLK_FAST, reset_n=>RESET_N, reset_n_out=>RESET_FAST_N);
+
+  process (CLK_FAST, RESET_FAST_N)
   begin
-    if (RESET_N = '0') then
+    if (RESET_FAST_N = '0') then
       CAPTURE_STATE_REG <= CAPTURE_STATE_DESELECTED;
       READ_READY_LAST_REG <= '0';
       FSMC_NBL_REG <= (others=>'1');

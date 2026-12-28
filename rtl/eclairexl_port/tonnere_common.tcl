@@ -274,6 +274,7 @@ set_global_assignment -name VHDL_FILE i2smaster.vhdl
 set_global_assignment -name VHDL_FILE spdif_transmitter.vhdl
 set_global_assignment -name VHDL_FILE simple_low_pass_filter_unsigned.vhdl
 set_global_assignment -name VHDL_FILE ddr_pattern_gen.vhd
+set_global_assignment -name VHDL_FILE reset_release.vhdl
 set_global_assignment -name VHDL_FILE fsmc_adaptor.vhdl
 set_global_assignment -name VHDL_FILE sdm_dac_video.vhd
 set_global_assignment -name VHDL_FILE vdac_r2r_pattern.vhd
