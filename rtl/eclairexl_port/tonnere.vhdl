@@ -284,6 +284,7 @@ architecture vhdl of tonnere is
   constant GENERIC_PSG           : integer := 1;
   constant GENERIC_SAMPLE        : integer := 1; -- sample RAM in SDRAM
   constant GENERIC_COPPER        : integer := 1; -- 2K of the sample RAM in block RAM
+  constant GENERIC_AMY           : integer := 1;
   constant GENERIC_SIO_FIFO      : integer := 1;
   constant GENERIC_AUDIO_ROUTING : integer := 1;
   constant GENERIC_VBXE          : integer := 1; -- VBXE, with its 512K in SRAM1
@@ -1105,6 +1106,7 @@ PORTA_gen:
       sample => GENERIC_SAMPLE,
       copper => GENERIC_COPPER,
       sample_ram_fast_bits => 11*GENERIC_COPPER, -- 2K in block RAM for the copper
+      amy => GENERIC_AMY,
       sio_fifo => GENERIC_SIO_FIFO,
       audio_routing => GENERIC_AUDIO_ROUTING,
       pokeymax_version => "TONNERE "
