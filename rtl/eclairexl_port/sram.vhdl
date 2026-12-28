@@ -87,6 +87,7 @@ ARCHITECTURE registered_write OF sram IS
 	signal ub_n : std_logic;
 
 	-- clk_fast domain
+	signal reset_fast_n : std_logic;
 	signal toggle_fast_reg : std_logic;
 	signal first_quarter : std_logic; -- this clk_fast edge is E+T/4
 	signal phase_reg : unsigned(1 downto 0);
@@ -137,9 +138,12 @@ BEGIN
 	-- value is E+T/4. phase_reg counts the clk_fast edges after that one.
 	first_quarter <= toggle_reg xor toggle_fast_reg;
 
-	process(clk_fast,reset_n)
+	reset_release_fast : entity work.reset_release
+		port map (clk=>clk_fast, reset_n=>reset_n, reset_n_out=>reset_fast_n);
+
+	process(clk_fast,reset_fast_n)
 	begin
-		if (reset_n = '0') then
+		if (reset_fast_n = '0') then
 			toggle_fast_reg <= '0';
 			phase_reg <= (others=>'0');
 			we_n_fast_reg <= '1';
