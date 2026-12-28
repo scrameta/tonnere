@@ -278,7 +278,7 @@ architecture vhdl of tonnere is
 
   constant GENERIC_INTERNAL_ROM : integer := 1;      -- 16k os+basic (block RAM)
   constant GENERIC_INTERNAL_RAM : integer := 524288;      -- RAM is external SRAM2 now
-  constant GENERIC_SID          : integer := 0;
+  constant GENERIC_SID          : integer := 1;      -- PokeyMAX's two SIDs, needs cycle_length 32
   -- PokeyMAX: 1 to include, see atari800core
   constant GENERIC_QUAD          : integer := 1;
   constant GENERIC_PSG           : integer := 1;
