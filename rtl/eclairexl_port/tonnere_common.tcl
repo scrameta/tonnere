@@ -224,6 +224,7 @@ set_global_assignment -name VHDL_FILE a8core/gtia_priority.vhdl
 set_global_assignment -name VHDL_FILE a8core/gtia_priority_store.vhdl
 set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe.vhdl
 set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe_blitter.vhdl
+set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe_blitter_slots.vhdl
 set_global_assignment -name VHDL_FILE a8core/vbxe/vbxe_ram.vhdl
 set_global_assignment -name VHDL_FILE a8core/gtia_player.vhdl
 set_global_assignment -name VHDL_FILE a8core/antic_counter.vhdl
@@ -241,6 +242,7 @@ set_global_assignment -name VHDL_FILE a8core/pot_from_signed.vhdl
 set_global_assignment -name VHDL_FILE a8core/timing6502.vhd
 set_global_assignment -name VHDL_FILE a8core/shared_enable.vhdl
 set_global_assignment -name VHDL_FILE a8core/pbi6502.vhd
+set_global_assignment -name VHDL_FILE a8core/pbi_area.vhdl
 set_global_assignment -name VHDL_FILE a8core/os16.vhdl
 set_global_assignment -name VHDL_FILE a8core/mmu.vhdl
 set_global_assignment -name VHDL_FILE a8core/irq_glue.vhdl
