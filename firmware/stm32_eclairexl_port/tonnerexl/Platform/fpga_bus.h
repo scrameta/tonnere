@@ -54,6 +54,9 @@ void fpga_set_ramconfig(uint16_t sel);
 void fpga_set_performance(uint16_t speed, int vbl_restrict);
 void fpga_set_cart(uint16_t cart_type);
 void fpga_set_video(uint16_t mode, int pal, int scanlines, int csync);
+/* sound: 0 PokeyMAX, 1 stereo POKEY, 2 mono POKEY; the core takes it at a reset. */
+void fpga_set_core_options(uint16_t sound, int vbxe_off, int sio_fifo_off);
+uint16_t fpga_core_features(void);          /* CORE_FEAT_*_BIT */
 
 /* ---- keyboard matrix (firmware is the source; write-only) ---- */
 /* Write the full 64-bit matrix (bit n = KBCODE n) as four 16-bit regs. */

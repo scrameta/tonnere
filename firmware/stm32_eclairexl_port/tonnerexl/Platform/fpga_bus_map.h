@@ -113,7 +113,7 @@ enum fpga_reg_index {
     REG_JOY23_PHYS,       /* R: physical joy ports 2+3 */
     /* paddles: the live path is the PADDLE_ADC DMA stream below */
     REG_POT_TRIGGER_SET,  /* W: bits 7:0 OR into POT trigger latches (test) */
-    REG_UNUSED_19,        /* unused, keeps the indices below fixed */
+    REG_CORE_OPTIONS,     /* W: index 19 — what the user turned off (0 = all on) */
     /* freezer debug (W) */
     REG_FREEZE_ADDR,
     REG_FREEZE_DATA_CTRL,
@@ -166,12 +166,15 @@ enum fpga_reg_index {
     REG_AUDIO_ADC2,
     REG_AUDIO_ADC3,      /* index 50 */
 
+    REG_CORE_FEATURES,   /* R: index 51 — what this FPGA build has */
+
     REG_COUNT
 };
 
 /* Compile-time guarantee of the contiguity the DMA contract relies on. */
 _Static_assert(REG_PADDLE_ADC15 - REG_PADDLE_ADC0 == 15, "paddle ADC regs must be contiguous");
 _Static_assert(REG_AUDIO_ADC3  - REG_AUDIO_ADC0  == 3, "audio ADC regs must be contiguous");
+_Static_assert(REG_CORE_OPTIONS == 19 && REG_CORE_FEATURES == 51, "core option indices must match fpga_interface.md");
 _Static_assert(REG_PADDLE_ADC0 == 31, "paddle ADC base index must match fpga_interface.md");
 _Static_assert(REG_AUDIO_ADC0  == 47, "audio ADC base index must match fpga_interface.md v0.7");
 
@@ -235,6 +238,17 @@ enum fpga_sio_index {
 #define VIDEO_PAL_BIT         4
 #define VIDEO_SCANLINES_BIT   5
 #define VIDEO_CSYNC_BIT       6
+
+/* CORE_OPTIONS: 0 = everything on, also after an FPGA reset */
+#define CORE_OPT_SOUND_SHIFT  0       /* 0 PokeyMAX, 1 stereo POKEY, 2 mono POKEY */
+#define CORE_OPT_SOUND_MASK   0x03u
+#define CORE_OPT_VBXE_OFF_BIT 2
+#define CORE_OPT_FIFO_OFF_BIT 3       /* POKEY's own SIO FIFO */
+
+/* CORE_FEATURES (reads 0 on a build without CORE_OPTIONS) */
+#define CORE_FEAT_POKEYMAX_BIT 0
+#define CORE_FEAT_VBXE_BIT     1
+#define CORE_FEAT_SIO_FIFO_BIT 2
 
 /* CONSOLE_INJECT / CONSOLE_PHYS (same bit layout) */
 #define CONSOLE_START_BIT     0

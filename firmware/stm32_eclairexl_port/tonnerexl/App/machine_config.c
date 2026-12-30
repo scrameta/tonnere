@@ -29,6 +29,10 @@ static struct {
     uint8_t  fujinet_mode;
     uint8_t  key_type;
     uint8_t  freezer_enable;
+    uint8_t  freezer_off;
+    uint8_t  sound_mode;
+    uint8_t  vbxe_off;
+    uint8_t  sio_fifo_off;
     uint16_t debug_addr;
     uint8_t  debug_data;
     uint8_t  debug_read;
@@ -100,6 +104,12 @@ static const char *const k_fujinet_name[] = {
     "Off"
 };
 
+static const char *const k_sound_name[] = {
+    "PokeyMAX",
+    "Stereo POKEY",
+    "Mono POKEY"
+};
+
 static const char *const k_key_type_name[] = {
     "ISO",
     "ANSI"
@@ -123,6 +133,11 @@ static platform_video_refresh_t video_to_refresh(platform_video_standard_t std,
      * which matches SI5351_MODE_480_NTSC (REFRESH_NTSC_5994, even MS0=24).
      * Original analogue modes only exist under REFRESH_NTSC_60. */
     return (std == STANDARD_ED) ? REFRESH_NTSC_5994 : REFRESH_NTSC_60;
+}
+
+static void push_core_options(void)
+{
+    fpga_set_core_options(s_cfg.sound_mode, s_cfg.vbxe_off, s_cfg.sio_fifo_off);
 }
 
 static uint8_t clamp_cpu_turbo(uint8_t speed)
@@ -150,6 +165,10 @@ void machine_config_init(void)
     s_cfg.fujinet_mode    = FUJINET_MODE_ON;
     s_cfg.key_type        = KEY_TYPE_ISO;
     s_cfg.freezer_enable  = 0u;
+    s_cfg.freezer_off     = 0u;
+    s_cfg.sound_mode      = SOUND_MODE_POKEYMAX;
+    s_cfg.vbxe_off        = 0u;
+    s_cfg.sio_fifo_off    = 0u;
     s_cfg.debug_addr      = 0u;
     s_cfg.debug_data      = 0u;
     s_cfg.debug_read      = 0u;
@@ -164,7 +183,8 @@ void machine_config_init(void)
 void machine_config_apply_all(int apply_pll)
 {
     fpga_set_performance(s_cfg.cpu_turbo, s_cfg.cpu_vblank_only);
-    fpga_core_set_freezer(s_cfg.freezer_enable);
+    push_core_options();
+    fpga_core_set_freezer(machine_get_freezer_enable());
     fpga_core_set_atari800(s_cfg.atari800_mode);
     fpga_set_ramconfig(s_cfg.ram_select);
     fpga_set_cart(s_cfg.cart_mode);
@@ -298,6 +318,15 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
             }
 #endif
             machine_config_apply_all(0);
+            if (s_cfg.sound_mode != SOUND_MODE_POKEYMAX) {
+                /* The sound chips took the default mode at that reset, so
+                 * they need another one now that the option is back. */
+                fpga_core_set_cold_reset(1);
+                fpga_core_set_reset(1);
+                tx_thread_sleep(2);
+                fpga_core_set_reset(0);
+                fpga_core_set_cold_reset(0);
+            }
             drive_emulator_on_fpga_reset();
             fpga_irq_clear(0x1Fu);
             fpga_irq_enable(saved_irq_en);
@@ -386,12 +415,64 @@ const char *machine_key_type_str(uint8_t type)
     return k_key_type_name[type];
 }
 
-int machine_get_freezer_enable(void) { return s_cfg.freezer_enable != 0u; }
+uint8_t machine_get_sound_mode(void) { return s_cfg.sound_mode; }
+
+void machine_set_sound_mode(uint8_t mode)
+{
+    if (mode > SOUND_MODE_MAX) mode = SOUND_MODE_MAX;
+    s_cfg.sound_mode = mode;
+    push_core_options();
+}
+
+const char *machine_sound_mode_str(uint8_t mode)
+{
+    if (mode > SOUND_MODE_MAX) mode = SOUND_MODE_MAX;
+    return k_sound_name[mode];
+}
+
+int machine_get_vbxe_off(void) { return s_cfg.vbxe_off != 0u; }
+
+void machine_set_vbxe_off(int off)
+{
+    s_cfg.vbxe_off = off ? 1u : 0u;
+    push_core_options();
+}
+
+int machine_get_sio_fifo_off(void) { return s_cfg.sio_fifo_off != 0u; }
+
+void machine_set_sio_fifo_off(int off)
+{
+    s_cfg.sio_fifo_off = off ? 1u : 0u;
+    push_core_options();
+}
+
+static int has_feature(int bit) { return (fpga_core_features() & (1u << bit)) != 0u; }
+int machine_has_pokeymax(void) { return has_feature(CORE_FEAT_POKEYMAX_BIT); }
+int machine_has_vbxe(void)     { return has_feature(CORE_FEAT_VBXE_BIT); }
+int machine_has_sio_fifo(void) { return has_feature(CORE_FEAT_SIO_FIFO_BIT); }
+
+uint16_t machine_core_options(void)
+{
+    return (uint16_t)(s_cfg.sound_mode | (s_cfg.vbxe_off << 2) | (s_cfg.sio_fifo_off << 3));
+}
+
+int machine_get_freezer_off(void) { return s_cfg.freezer_off != 0u; }
+
+void machine_set_freezer_off(int off)
+{
+    s_cfg.freezer_off = off ? 1u : 0u;
+    fpga_core_set_freezer(machine_get_freezer_enable());
+}
+
+int machine_get_freezer_enable(void)
+{
+    return s_cfg.freezer_enable != 0u && s_cfg.freezer_off == 0u;
+}
 
 void machine_set_freezer_enable(int on)
 {
     s_cfg.freezer_enable = on ? 1u : 0u;
-    fpga_core_set_freezer(s_cfg.freezer_enable);
+    fpga_core_set_freezer(machine_get_freezer_enable());
 }
 
 uint16_t machine_get_debug_addr(void)       { return s_cfg.debug_addr; }
@@ -439,7 +520,7 @@ void machine_reboot_hold(int mode, int (*hold)(void))
             /* Poke $D500 to reset emulated cartridge bank-switch register. */
             (void)fpga_atari_write8(0xD500u, 0x00u);
         }
-        fpga_core_set_freezer(s_cfg.freezer_enable);
+        fpga_core_set_freezer(machine_get_freezer_enable());
         /* Bracket CONTROL(0) reset inside CONTROL(5) cold-reset qualifier so
          * both XL/XE and 400/800 modes assert hard reset_atari with zero RNMI
          * glitch on either edge. */

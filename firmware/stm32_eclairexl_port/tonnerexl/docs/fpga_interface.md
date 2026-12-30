@@ -134,7 +134,7 @@ words wide (`A15..A0`). Physical addresses in the linear FPGA space:
 | --- | --- | --- | --- | --- |
 | `000` | Atari 64 KB window (16-bit word/byte, §8) | `0x3F00_0000` | A15:A0 | 64K words / 128 KB |
 | `110` | SIO handler (§7) | `0x3F06_0000` | A2:A0 | 6 words |
-| `111` | Register file (§3–§6) | `0x3F07_0000` | A5:A0 | 51 words |
+| `111` | Register file (§3–§6) | `0x3F07_0000` | A5:A0 | 52 words |
 | others | reserved (NO_SELECT) | | — | — |
 
 The device selects (`DMA_SELECT` / `SIO_SELECT` / `REG_SELECT` / `NO_SELECT`)
@@ -173,7 +173,7 @@ inside the fixed region). Index *n* below:
 | 16 | R | JOY01_PHYS |
 | 17 | R | JOY23_PHYS |
 | 18 | W | POT_TRIGGER_SET (bits 7:0 OR into the POT trigger latches, §3) |
-| 19 | — | unused (writes ignored) |
+| 19 | W | CORE_OPTIONS (what the user turned off, §3) |
 | 20 | W | FREEZE_ADDR |
 | 21 | W | FREEZE_DATA_CTRL |
 | 22 | RW | IRQ_ENABLE |
@@ -205,6 +205,7 @@ inside the fixed region). Index *n* below:
 | 48 | W | AUDIO_ADC1 (raw audio ADC rank/channel 1, bits 11:0) |
 | 49 | W | AUDIO_ADC2 (raw audio ADC rank/channel 2, bits 11:0) |
 | 50 | W | AUDIO_ADC3 (raw audio ADC rank/channel 3, bits 11:0) |
+| 51 | R | CORE_FEATURES (what this build has, §3) |
 
 Write-only registers read back as 0, so firmware must shadow any value it
 needs to modify (CONTROL, the aperture extensions, the keyboard matrix).
@@ -238,6 +239,11 @@ Atari window: 64K halfwords, one per Atari byte address, within the fixed region
 | `PERFORMANCE` | 6502 speed/turbo (bits 5:0), VBL-restrict-turbo@8 |
 | `CART` | cartridge type (bits 5:0) |
 | `VIDEO` | mode (2:0), PAL@4, scanlines@5, composite-sync@6 |
+| `CORE_OPTIONS` | sound (1:0): 0 PokeyMAX, 1 stereo POKEY, 2 mono POKEY; VBXE-off@2, SIO-FIFO-off@3 |
+
+`CORE_OPTIONS` is 0 (all on) after an FPGA reset. A change needs a cold start:
+the sound chips take their mode at the 6502 reset. `CORE_FEATURES` (R) says what
+the build has, so what can be switched: PokeyMAX@0, VBXE@1, SIO FIFO@2.
 
 `CONTROL.reset` is ORed with the physical console RESET key. In XL/XE mode it
 drives the 6502 reset line. In Atari 800 mode (`atari800-mode=1`) it drives
@@ -283,7 +289,7 @@ the STM32) and real Atari joysticks coexist.
 ### Paddles
 
 `POT_TRIGGER_SET` (index 18) ORs bits 7:0 into the eight POT trigger latches
-(bit *r* = paddle *r*), for manual/test use. Index 19 is unused. The normal
+(bit *r* = paddle *r*), for manual/test use. The normal
 path is the ADC stream below, which sets the same latches.
 
 #### Physical paddle ADC stream (W; DMA target)

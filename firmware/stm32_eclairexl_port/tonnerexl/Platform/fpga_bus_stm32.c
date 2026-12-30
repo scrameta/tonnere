@@ -73,6 +73,13 @@ void fpga_set_video(uint16_t mode, int pal, int scan, int csync) {
     if (csync) v |= (uint16_t)(1u<<VIDEO_CSYNC_BIT);
     fpga_reg_write(REG_VIDEO, v);
 }
+void fpga_set_core_options(uint16_t sound, int vbxe_off, int sio_fifo_off) {
+    uint16_t v = (uint16_t)((sound & CORE_OPT_SOUND_MASK) << CORE_OPT_SOUND_SHIFT);
+    if (vbxe_off)     v |= (uint16_t)(1u<<CORE_OPT_VBXE_OFF_BIT);
+    if (sio_fifo_off) v |= (uint16_t)(1u<<CORE_OPT_FIFO_OFF_BIT);
+    fpga_reg_write(REG_CORE_OPTIONS, v);
+}
+uint16_t fpga_core_features(void) { return fpga_reg_read(REG_CORE_FEATURES); }
 
 void fpga_kbd_matrix_write(uint16_t k0, uint16_t k1, uint16_t k2, uint16_t k3) {
     lock(); wr(REG_KBD0,k0); wr(REG_KBD1,k1); wr(REG_KBD2,k2); wr(REG_KBD3,k3); unlock();

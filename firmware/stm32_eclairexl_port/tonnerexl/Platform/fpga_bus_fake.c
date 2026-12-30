@@ -55,6 +55,8 @@ fpga_status_t fpga_bus_init(void) {
     g.ap[0] = keep_ap[0]; g.ap[1] = keep_ap[1];
     g.reg[REG_IFACE_MAGIC]   = FPGA_IFACE_MAGIC;
     g.reg[REG_IFACE_VERSION] = FPGA_IFACE_VERSION;
+    g.reg[REG_CORE_FEATURES] = (1u<<CORE_FEAT_POKEYMAX_BIT) | (1u<<CORE_FEAT_VBXE_BIT) |
+                               (1u<<CORE_FEAT_SIO_FIFO_BIT);
     if (fpga_iface_magic() != FPGA_IFACE_MAGIC) return FPGA_ERR_MAGIC;
     if (!fpga_iface_version_supported(fpga_iface_version())) return FPGA_ERR_VERSION;
     return FPGA_OK;
@@ -70,7 +72,7 @@ uint16_t fpga_reg_read(enum fpga_reg_index idx) {
 }
 void fpga_reg_write(enum fpga_reg_index idx, uint16_t value) {
     if (idx == REG_IRQ_CLEAR) { g.irq_pending &= value; return; } /* W0C: value is the keep-mask */
-    if (idx == REG_CONSOLE_PHYS) return;  /* read-only */
+    if (idx == REG_CONSOLE_PHYS || idx == REG_CORE_FEATURES) return;  /* read-only */
     g.reg[idx] = value;
 }
 void fpga_reg_rmw(enum fpga_reg_index idx, uint16_t mask, uint16_t value) {
@@ -107,6 +109,13 @@ void fpga_set_video(uint16_t mode, int pal, int scan, int csync) {
     if (csync) v |= (uint16_t)(1u<<VIDEO_CSYNC_BIT);
     fpga_reg_write(REG_VIDEO, v);
 }
+void fpga_set_core_options(uint16_t sound, int vbxe_off, int sio_fifo_off) {
+    uint16_t v = (uint16_t)((sound & CORE_OPT_SOUND_MASK) << CORE_OPT_SOUND_SHIFT);
+    if (vbxe_off)     v |= (uint16_t)(1u<<CORE_OPT_VBXE_OFF_BIT);
+    if (sio_fifo_off) v |= (uint16_t)(1u<<CORE_OPT_FIFO_OFF_BIT);
+    fpga_reg_write(REG_CORE_OPTIONS, v);
+}
+uint16_t fpga_core_features(void) { return fpga_reg_read(REG_CORE_FEATURES); }
 
 /* ---- keyboard ---- */
 void fpga_kbd_matrix_write(uint16_t k0, uint16_t k1, uint16_t k2, uint16_t k3) {
