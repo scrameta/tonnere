@@ -458,6 +458,26 @@ static int menu_act_sound(void *menu_data, struct menu_input *in, void *user_dat
     return 0;
 }
 
+static void menu_print_pokeymax_setup(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    console_printf("PokeyMAX setup:%s", !machine_has_pokeymax_store() ? "None"
+                                      : machine_pokeymax_is_default() ? "Default"
+                                                                      : "Custom");
+}
+
+/* pokeycfg makes them; here they can only go back to the defaults. */
+static int menu_act_pokeymax_setup(void *menu_data, struct menu_input *in, void *user_data)
+{
+    static const uint32_t defaults[2] = { 0u, 0u };
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    if (machine_has_pokeymax_store()) machine_set_pokeymax_settings(defaults);
+    return 0;
+}
+
 static void menu_print_vbxe(void *menu_data, void *user_data)
 {
     (void)menu_data;
@@ -536,6 +556,8 @@ static int menu_act_open_options(void *menu_data, struct menu_input *in, void *u
     struct menu_entry entries[] = {
         { menu_print_sound, { .val = 0 }, menu_act_sound,
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { menu_print_pokeymax_setup, { .val = 0 }, menu_act_pokeymax_setup,
+          MENU_FLAG_FIRE },
         { menu_print_vbxe, { .val = 0 }, menu_act_vbxe,
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
         { menu_print_sio_fifo, { .val = 0 }, menu_act_sio_fifo,
@@ -977,7 +999,8 @@ int mainmenu_settings(void)
         { menu_print_status, { .val = 0 }, 0, MENU_FLAG_FINAL }
     };
     struct settings_menu_data data;
-    uint16_t old_options = machine_core_options();
+    struct machine_core_state old_core;
+    machine_get_core_state(&old_core);
     memset(&data, 0, sizeof(data));
     data.exit_result = MAINMENU_RES_RESUME;
     settings_sync_video(&data);
@@ -985,7 +1008,7 @@ int mainmenu_settings(void)
 
     (void)display_menu("Settings", entries, menu_settings_hotkeys, &data);
     /* Options or another profile: the Atari can't go on with other hardware. */
-    if (machine_core_options() != old_options) {
+    if (machine_core_changed(&old_core)) {
         data.exit_result = MAINMENU_RES_COLD_REBOOT;
     }
     return data.exit_result;

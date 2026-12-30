@@ -291,9 +291,10 @@ void menu_service_step(void) {
     int sd_now = sd_media_is_mounted();
     if (!s_sd_was_mounted && sd_now && !s_sd_override_done) {
         s_sd_override_done = 1;
-        uint16_t old_options = machine_core_options();
+        struct machine_core_state old_core;
+        machine_get_core_state(&old_core);
         unsigned ov = profile_load_sd(1);
-        if ((ov & PROF_SD_ROMS) != 0u || machine_core_options() != old_options) {
+        if ((ov & PROF_SD_ROMS) != 0u || machine_core_changed(&old_core)) {
             machine_reboot(MACHINE_REBOOT_COLD_NOCART);
         }
     }

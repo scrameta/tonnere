@@ -48,7 +48,10 @@ entity fsmc_adaptor is
     CART                    : out   std_logic_vector(5 downto 0);
     VIDEO                   : out   std_logic_vector(6 downto 0);
     CORE_OPTIONS            : out   std_logic_vector(3 downto 0); -- what the user turned off: 0 is all on
-    CORE_FEATURES           : in    std_logic_vector(2 downto 0); -- what this build has
+    CORE_FEATURES           : in    std_logic_vector(3 downto 0); -- what this build has
+    POKEYMAX_SETTINGS       : in    std_logic_vector(63 downto 0); -- the store is outside, as the Atari writes it too
+    POKEYMAX_SETTINGS_WRITE : out   std_logic_vector(3 downto 0); -- for each 16 bits
+    POKEYMAX_SETTINGS_WRITE_DATA : out std_logic_vector(63 downto 0);
 
     -- Keyboard and console input injection
     KEYBOARD_MATRIX         : out   std_logic_vector(63 downto 0);
@@ -639,7 +642,7 @@ decode_addr : entity work.complete_address_decoder
     JOY0_PHYS, JOY1_PHYS,
     JOY2_PHYS, JOY3_PHYS,
     IRQ_ENABLE_REG, IRQ_PENDING_REG,
-    CORE_FEATURES,
+    CORE_FEATURES, POKEYMAX_SETTINGS,
 	 DEBUG0, DEBUG1, DEBUG2, DEBUG3
   )
   begin
@@ -680,7 +683,19 @@ decode_addr : entity work.complete_address_decoder
       REG_DATA <= DEBUG3;
     end if;
     if (REG_ADDR_DECODED(51)='1') then -- CORE_FEATURES
-      REG_DATA(2 downto 0) <= CORE_FEATURES;
+      REG_DATA(3 downto 0) <= CORE_FEATURES;
+    end if;
+    if (REG_ADDR_DECODED(52)='1') then -- POKEYMAX_SETTINGS0
+      REG_DATA <= POKEYMAX_SETTINGS(15 downto 0);
+    end if;
+    if (REG_ADDR_DECODED(53)='1') then -- POKEYMAX_SETTINGS1
+      REG_DATA <= POKEYMAX_SETTINGS(31 downto 16);
+    end if;
+    if (REG_ADDR_DECODED(54)='1') then -- POKEYMAX_SETTINGS2
+      REG_DATA <= POKEYMAX_SETTINGS(47 downto 32);
+    end if;
+    if (REG_ADDR_DECODED(55)='1') then -- POKEYMAX_SETTINGS3
+      REG_DATA <= POKEYMAX_SETTINGS(63 downto 48);
     end if;
   end process;
 
@@ -878,6 +893,9 @@ decode_addr : entity work.complete_address_decoder
   CART             <= CART_REG;
   VIDEO            <= VIDEO_REG;
   CORE_OPTIONS     <= CORE_OPTIONS_REG;
+
+  POKEYMAX_SETTINGS_WRITE      <= REG_ADDR_DECODED(55 downto 52) when (REG_SELECT and ACTION_WRITE_ENABLE)='1' else (others=>'0');
+  POKEYMAX_SETTINGS_WRITE_DATA <= ACTION_FIFO_D&ACTION_FIFO_D&ACTION_FIFO_D&ACTION_FIFO_D;
                                       
   KEYBOARD_MATRIX  <= KEYBOARD_MATRIX_REG;
   KEYBOARD_SHIFT   <= KEYBOARD_SHIFT_REG;

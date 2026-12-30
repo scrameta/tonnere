@@ -80,6 +80,16 @@ void fpga_set_core_options(uint16_t sound, int vbxe_off, int sio_fifo_off) {
     fpga_reg_write(REG_CORE_OPTIONS, v);
 }
 uint16_t fpga_core_features(void) { return fpga_reg_read(REG_CORE_FEATURES); }
+void fpga_set_pokeymax_settings(const uint32_t words[2]) {
+    fpga_reg_write(REG_POKEYMAX_SET0, (uint16_t)words[0]);
+    fpga_reg_write(REG_POKEYMAX_SET1, (uint16_t)(words[0] >> 16));
+    fpga_reg_write(REG_POKEYMAX_SET2, (uint16_t)words[1]);
+    fpga_reg_write(REG_POKEYMAX_SET3, (uint16_t)(words[1] >> 16));
+}
+void fpga_get_pokeymax_settings(uint32_t words[2]) {
+    words[0] = fpga_reg_read(REG_POKEYMAX_SET0) | ((uint32_t)fpga_reg_read(REG_POKEYMAX_SET1) << 16);
+    words[1] = fpga_reg_read(REG_POKEYMAX_SET2) | ((uint32_t)fpga_reg_read(REG_POKEYMAX_SET3) << 16);
+}
 
 void fpga_kbd_matrix_write(uint16_t k0, uint16_t k1, uint16_t k2, uint16_t k3) {
     lock(); wr(REG_KBD0,k0); wr(REG_KBD1,k1); wr(REG_KBD2,k2); wr(REG_KBD3,k3); unlock();
