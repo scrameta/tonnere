@@ -245,7 +245,7 @@ enum fpga_sio_index {
 #define CORE_OPT_VBXE_OFF_BIT 2
 #define CORE_OPT_FIFO_OFF_BIT 3       /* POKEY's own SIO FIFO */
 
-/* CORE_FEATURES (reads 0 on interface version 1, where nothing can be switched) */
+/* CORE_FEATURES (reads 0 on a build without CORE_OPTIONS) */
 #define CORE_FEAT_POKEYMAX_BIT 0
 #define CORE_FEAT_VBXE_BIT     1
 #define CORE_FEAT_SIO_FIFO_BIT 2
@@ -289,14 +289,13 @@ enum fpga_sio_index {
 /* Identity                                                            */
 /* ------------------------------------------------------------------ */
 #define FPGA_IFACE_MAGIC    0x584Cu   /* 'XL' — TODO(mark): finalise */
-/* IFACE_VERSION: 1 is the first complete interface, 2 adds CORE_OPTIONS and
- * CORE_FEATURES. The firmware accepts any
+/* IFACE_VERSION: 1 is the first complete interface. The firmware accepts any
  * FPGA reporting a version in [MIN, MAX] and halts otherwise. Bump the RTL
  * generic (fsmc_adaptor 'version') on any register-layout change, then widen
  * or move this range to match what the firmware actually supports. */
-#define FPGA_IFACE_VERSION      0x0002u   /* version this firmware is written against */
+#define FPGA_IFACE_VERSION      0x0001u   /* version this firmware is written against */
 #define FPGA_IFACE_VERSION_MIN  0x0001u
-#define FPGA_IFACE_VERSION_MAX  0x0002u
+#define FPGA_IFACE_VERSION_MAX  0x0001u
 
 /* ------------------------------------------------------------------ */
 /* Firmware-side GPIO (from the board netlist / CubeMX pinlist).        */

@@ -1,6 +1,6 @@
 # TonnereXL — STM32 ↔ FPGA interface contract
 
-**Version:** 2 (`IFACE_VERSION = 2`) · **STM32 side:** firmware `fpga_bus` HAL
+**Version:** 1 (`IFACE_VERSION = 1`) · **STM32 side:** firmware `fpga_bus` HAL
 (`Platform/fpga_bus_map.h`) · **FPGA side:** `rtl/eclairexl_port/fsmc_adaptor.vhdl`
 
 Contract between the STM32F407 firmware and the FPGA FSMC adaptor, describing
@@ -228,7 +228,7 @@ Atari window: 64K halfwords, one per Atari byte address, within the fixed region
 ## 3. Register map
 
 ### Identity (R)
-`IFACE_MAGIC` (`0x584C`, final value open, §10), `IFACE_VERSION` (`0x0002`, see §9).
+`IFACE_MAGIC` (`0x584C`, final value open, §10), `IFACE_VERSION` (`0x0001`, see §9).
 
 ### Machine control (W)
 
@@ -614,15 +614,12 @@ Fixed-region slot `001` is unallocated (`NO_SELECT`).
 
 ```
 FPGA_IFACE_MAGIC       = 0x584C   /* final value open, §10 */
-FPGA_IFACE_VERSION     = 0x0002   /* 1 = first complete interface, 2 = CORE_OPTIONS and CORE_FEATURES */
+FPGA_IFACE_VERSION     = 0x0001   /* 1 = first complete interface */
 FPGA_IFACE_VERSION_MIN = 0x0001
-FPGA_IFACE_VERSION_MAX = 0x0002
+FPGA_IFACE_VERSION_MAX = 0x0001
 ```
 
-On version 1, `CORE_FEATURES` reads 0 and writes to `CORE_OPTIONS` are ignored,
-so the firmware runs there with nothing to switch.
-
-The RTL reports the `version` generic of `fsmc_adaptor` (default 2). On any
+The RTL reports the `version` generic of `fsmc_adaptor` (default 1). On any
 register-layout change: bump the generic, then adjust the firmware range.
 
 ## 10. Open items

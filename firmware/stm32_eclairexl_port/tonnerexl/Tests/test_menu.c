@@ -722,7 +722,7 @@ static void test_options_menu(void)
     run_events(same_evs, (unsigned)(sizeof(same_evs) / sizeof(same_evs[0])));
     CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_RESUME);
 
-    /* A build without them (or interface version 1): None, and no change. */
+    /* A build without them: None, and no change. */
     machine_config_init();
     machine_config_apply_all(1);
     fake_fpga_set_reg(REG_CORE_FEATURES, 0u);

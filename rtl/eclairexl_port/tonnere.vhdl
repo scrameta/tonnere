@@ -1278,7 +1278,7 @@ PORTA_gen:
 
   fsmc_adapt1 : entity work.fsmc_adaptor
     GENERIC MAP (
-      version => 2
+      version => 1
     )
     PORT MAP (
       CLK => CLK,
