@@ -45,6 +45,7 @@ platform_video_standard_t host_platform_last_standard(void);
 platform_video_refresh_t  host_platform_last_refresh(void);
 const char               *host_platform_last_esp_cmd(void);
 void                      host_platform_flash_reset(void);
+void                      host_platform_clear_settings_at_video(int on);
 
 #define ARENA_BYTES (8u * 1024u)
 #define SCRIPT_MAX  32u
@@ -624,7 +625,7 @@ static void test_mainmenu_settings_and_debug(void)
         {  0, 0, 1, 0, 0   }, /* Fire -> ANSI */
         {  0, 1, 0, 0, 0   }, /* -> Options */
         {  0, 0, 1, 0, 0   }, /* open */
-        {  0, 4, 0, 0, 0   }, /* -> FujiNet */
+        {  0, 5, 0, 0, 0   }, /* -> FujiNet */
         {  1, 0, 0, 0, 0   }, /* NoDisk */
         {  0, 0, 0, 1, 0   }, /* Escape, back to the settings */
         {  0, 0, 0, 0, 'n' }, /* hotkey NTSC (lowercase) */
@@ -690,7 +691,7 @@ static void test_options_menu(void)
         { 1, 0, 0, 0, 0 },  /* stereo */
         { 1, 0, 0, 0, 0 },  /* mono */
         { 1, 0, 0, 0, 0 },  /* still mono */
-        { 0, 1, 0, 0, 0 },
+        { 0, 2, 0, 0, 0 },
         { 0, 0, 1, 0, 0 },  /* VBXE off */
         { 0, 1, 0, 0, 0 },
         { 0, 0, 1, 0, 0 },  /* SIO FIFO off */
@@ -713,7 +714,7 @@ static void test_options_menu(void)
     static const struct menu_input same_evs[] = {
         { 0, 6, 0, 0, 0 },
         { 0, 0, 1, 0, 0 },
-        { 0, 1, 0, 0, 0 },
+        { 0, 2, 0, 0, 0 },
         { 0, 0, 1, 0, 0 },
         { 0, 0, 1, 0, 0 },
         { 0, 0, 0, 1, 0 },
@@ -750,6 +751,76 @@ static void test_options_menu(void)
     CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_EN_BIT)) == 0);
     machine_set_freezer_off(0);
     CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_EN_BIT)) != 0);
+}
+
+static void check_settings_regs(uint32_t w0, uint32_t w1)
+{
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_POKEYMAX_SET0), w0 & 0xFFFFu);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_POKEYMAX_SET1), w0 >> 16);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_POKEYMAX_SET2), w1 & 0xFFFFu);
+    CHECK_EQ_U32(fake_fpga_get_reg(REG_POKEYMAX_SET3), w1 >> 16);
+}
+
+/* What pokeycfg on the Atari does when it stores. */
+static void atari_stores(uint32_t w0, uint32_t w1)
+{
+    fake_fpga_set_reg(REG_POKEYMAX_SET0, (uint16_t)w0);
+    fake_fpga_set_reg(REG_POKEYMAX_SET1, (uint16_t)(w0 >> 16));
+    fake_fpga_set_reg(REG_POKEYMAX_SET2, (uint16_t)w1);
+    fake_fpga_set_reg(REG_POKEYMAX_SET3, (uint16_t)(w1 >> 16));
+}
+
+static void test_pokeymax_setup(void)
+{
+    static const struct menu_input look_evs[] = {
+        { 0, 6, 0, 0, 0 },  /* -> Options, then out again */
+        { 0, 0, 1, 0, 0 },
+        { 0, 0, 0, 1, 0 },
+        { 0, 0, 0, 1, 0 },
+    };
+    static const struct menu_input default_evs[] = {
+        { 0, 6, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },
+        { 0, 1, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },  /* PokeyMAX setup */
+        { 0, 0, 0, 1, 0 },
+        { 0, 0, 0, 1, 0 },
+    };
+    uint32_t words[2];
+
+    CHECK(fpga_bus_init() == FPGA_OK);
+    machine_config_init();
+    machine_config_apply_all(1);
+    console_init();
+    CHECK(machine_pokeymax_is_default());
+
+    /* Stored by the Atari: it is running with them or will at RESET, so opening
+     * the menu must not reboot it. */
+    atari_stores(0x1F003F22u, 0x04BC5031u);
+    CHECK(!machine_pokeymax_is_default());
+    run_events(look_evs, 4u);
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_RESUME);
+    check_settings_regs(0x1F003F22u, 0x04BC5031u);
+
+    /* A video PLL change resets the FPGA, which clears the store. */
+    host_platform_clear_settings_at_video(1);
+    CHECK_EQ_U32((unsigned)machine_apply_video(VIDEO_MODE_RGB, 1, 0, 0), 0u);
+    host_platform_clear_settings_at_video(0);
+    check_settings_regs(0x1F003F22u, 0x04BC5031u);
+
+    /* Back to the defaults, which needs a reboot. */
+    run_events(default_evs, 6u);
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_COLD_REBOOT);
+    check_settings_regs(0u, 0u);
+
+    /* An FPGA build without the store keeps what the profile had. */
+    words[0] = 0x11112222u; words[1] = 0x33334444u;
+    machine_set_pokeymax_settings(words);
+    fake_fpga_set_reg(REG_CORE_FEATURES, 0u);
+    atari_stores(0u, 0u);
+    machine_get_pokeymax_settings(words);
+    CHECK_EQ_U32(words[0], 0x11112222u);
+    CHECK_EQ_U32(words[1], 0x33334444u);
 }
 
 static void test_mainmenu_devices_and_cart(void)
@@ -884,6 +955,7 @@ static void test_profiles_and_roms(void)
     machine_set_sound_mode(SOUND_MODE_MONO);
     machine_set_sio_fifo_off(1);
     machine_set_freezer_off(1);
+    atari_stores(0x12345678u, 0x9ABCDEF0u);
     CHECK(machine_apply_video(VIDEO_MODE_VGA, 0, 1, 0) == 0);
     CHECK(profile_save_flash(1) == 0);
 
@@ -906,6 +978,7 @@ static void test_profiles_and_roms(void)
     machine_set_vbxe_off(1);
     machine_set_sio_fifo_off(0);
     machine_set_freezer_off(0);
+    atari_stores(0u, 0u);
     CHECK(machine_apply_video(VIDEO_MODE_HDMI, 1, 0, 0) == 0);
     CHECK(profile_save_flash(2) == 0);
 
@@ -928,6 +1001,7 @@ static void test_profiles_and_roms(void)
     CHECK_EQ_U32(machine_get_video_mode(), VIDEO_MODE_VGA);
     CHECK_EQ_U32((unsigned)machine_get_tv_pal(), 0u);
     CHECK_EQ_U32(core_options_reg(), 0x0Au); /* mono, no SIO FIFO */
+    check_settings_regs(0x12345678u, 0x9ABCDEF0u);
     CHECK(profile_has_freezer_rom());
     CHECK(!machine_get_freezer_enable());
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0xA0u);
@@ -944,6 +1018,7 @@ static void test_profiles_and_roms(void)
     CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
     CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_OFF);
     CHECK_EQ_U32(core_options_reg(), 0x04u); /* just VBXE off */
+    check_settings_regs(0u, 0u);
     CHECK(machine_get_freezer_enable());
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x0000u), 0xFFu);
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x1800u), 0x50u);
@@ -978,6 +1053,7 @@ static void test_profiles_and_roms(void)
     machine_set_vbxe_off(1);
     machine_set_sio_fifo_off(1);
     machine_set_freezer_off(1);
+    atari_stores(0x0BADF00Du, 0x00000001u);
     CHECK(profile_save_sd() == 0);
 
     machine_config_init();
@@ -989,6 +1065,7 @@ static void test_profiles_and_roms(void)
     CHECK_EQ_U32((unsigned)machine_get_cpu_vblank_only(), 1u);
     CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
     CHECK_EQ_U32(core_options_reg(), 0x0Du);
+    check_settings_regs(0x0BADF00Du, 0x00000001u);
     CHECK(machine_get_freezer_off());
 
     /* SD ROM auto-override (/atarixl.rom) */
@@ -1215,6 +1292,7 @@ void run_menu_tests(void)
     test_cartridge_loader();
     test_mainmenu_settings_and_debug();
     test_options_menu();
+    test_pokeymax_setup();
     test_mainmenu_devices_and_cart();
     test_profiles_and_roms();
     test_profile_flash_pack();

@@ -14,6 +14,7 @@
 static platform_video_standard_t s_last_standard;
 static platform_video_refresh_t  s_last_refresh;
 static int s_last_supported;
+static int s_clear_settings;
 
 /* Same validity grid as the board (see platform_stm32.c resolve_mode). */
 int platform_video_supported(platform_video_standard_t s, platform_video_refresh_t r) {
@@ -28,8 +29,15 @@ int platform_video_supported(platform_video_standard_t s, platform_video_refresh
 int platform_set_video(platform_video_standard_t s, platform_video_refresh_t r) {
     if (!platform_video_supported(s, r)) return -1;
     s_last_standard = s; s_last_refresh = r; s_last_supported = 1;
+    if (s_clear_settings) {
+        for (int i = REG_POKEYMAX_SET0; i <= REG_POKEYMAX_SET3; i++) fpga_reg_write((enum fpga_reg_index)i, 0u);
+    }
     return 0;
 }
+
+/* The FPGA is reset by a new video clock on the board: 1 to have it clear the
+ * PokeyMAX settings here too. */
+void host_platform_clear_settings_at_video(int on) { s_clear_settings = on; }
 
 int platform_init(void) { return 0; }
 void platform_log_putc(char c) { fputc(c, stdout); }

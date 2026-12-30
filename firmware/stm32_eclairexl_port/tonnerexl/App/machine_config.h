@@ -129,8 +129,21 @@ void        machine_set_sio_fifo_off(int off);
 int         machine_has_pokeymax(void);
 int         machine_has_vbxe(void);
 int         machine_has_sio_fifo(void);
-/* All options that need a cold reboot, as one value to compare. */
-uint16_t    machine_core_options(void);
+
+/* PokeyMAX's settings, which pokeycfg on the Atari can store too. Both words 0
+ * are the core's defaults. They are taken when the Atari is reset. */
+int         machine_has_pokeymax_store(void);
+void        machine_get_pokeymax_settings(uint32_t words[2]);
+void        machine_set_pokeymax_settings(const uint32_t words[2]);
+int         machine_pokeymax_is_default(void);
+
+/* What needs a cold reboot when it changes: take it before, compare after. */
+struct machine_core_state {
+    uint16_t options;
+    uint32_t pokeymax[2];
+};
+void        machine_get_core_state(struct machine_core_state *state);
+int         machine_core_changed(const struct machine_core_state *old);
 
 /* The user's switch for the turbo freezer. */
 int  machine_get_freezer_off(void);

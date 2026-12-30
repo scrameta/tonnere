@@ -33,6 +33,7 @@ static struct {
     uint8_t  sound_mode;
     uint8_t  vbxe_off;
     uint8_t  sio_fifo_off;
+    uint32_t pokeymax[2];     /* copy: pokeycfg may have changed the FPGA's */
     uint16_t debug_addr;
     uint8_t  debug_data;
     uint8_t  debug_read;
@@ -169,6 +170,8 @@ void machine_config_init(void)
     s_cfg.sound_mode      = SOUND_MODE_POKEYMAX;
     s_cfg.vbxe_off        = 0u;
     s_cfg.sio_fifo_off    = 0u;
+    s_cfg.pokeymax[0]     = 0u;
+    s_cfg.pokeymax[1]     = 0u;
     s_cfg.debug_addr      = 0u;
     s_cfg.debug_data      = 0u;
     s_cfg.debug_read      = 0u;
@@ -184,6 +187,7 @@ void machine_config_apply_all(int apply_pll)
 {
     fpga_set_performance(s_cfg.cpu_turbo, s_cfg.cpu_vblank_only);
     push_core_options();
+    machine_set_pokeymax_settings(s_cfg.pokeymax);
     fpga_core_set_freezer(machine_get_freezer_enable());
     fpga_core_set_atari800(s_cfg.atari800_mode);
     fpga_set_ramconfig(s_cfg.ram_select);
@@ -302,6 +306,9 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
             adc_dma_audio_stop();
         }
 #endif
+        /* The reset also clears what pokeycfg stored, so fetch it first. */
+        uint32_t settings[2];
+        machine_get_pokeymax_settings(settings);
         rc = platform_set_video(std, ref);
         if (rc == 0) {
             s_pll_std    = std;
@@ -318,9 +325,9 @@ int machine_apply_video(uint8_t mode, int tv_pal, int scanlines, int csync)
             }
 #endif
             machine_config_apply_all(0);
-            if (s_cfg.sound_mode != SOUND_MODE_POKEYMAX) {
-                /* The sound chips took the default mode at that reset, so
-                 * they need another one now that the option is back. */
+            if (s_cfg.sound_mode != SOUND_MODE_POKEYMAX || !machine_pokeymax_is_default()) {
+                /* The sound chips took the default mode and settings at that
+                 * reset, so they need another one now that ours are back. */
                 fpga_core_set_cold_reset(1);
                 fpga_core_set_reset(1);
                 tx_thread_sleep(2);
@@ -450,10 +457,42 @@ static int has_feature(int bit) { return (fpga_core_features() & (1u << bit)) !=
 int machine_has_pokeymax(void) { return has_feature(CORE_FEAT_POKEYMAX_BIT); }
 int machine_has_vbxe(void)     { return has_feature(CORE_FEAT_VBXE_BIT); }
 int machine_has_sio_fifo(void) { return has_feature(CORE_FEAT_SIO_FIFO_BIT); }
+int machine_has_pokeymax_store(void) { return has_feature(CORE_FEAT_PM_STORE_BIT); }
 
-uint16_t machine_core_options(void)
+/* The FPGA's are the newest. Without a store, just keep what the profile had. */
+void machine_get_pokeymax_settings(uint32_t words[2])
 {
-    return (uint16_t)(s_cfg.sound_mode | (s_cfg.vbxe_off << 2) | (s_cfg.sio_fifo_off << 3));
+    if (machine_has_pokeymax_store()) fpga_get_pokeymax_settings(s_cfg.pokeymax);
+    words[0] = s_cfg.pokeymax[0];
+    words[1] = s_cfg.pokeymax[1];
+}
+
+void machine_set_pokeymax_settings(const uint32_t words[2])
+{
+    s_cfg.pokeymax[0] = words[0];
+    s_cfg.pokeymax[1] = words[1];
+    fpga_set_pokeymax_settings(s_cfg.pokeymax);
+}
+
+int machine_pokeymax_is_default(void)
+{
+    uint32_t words[2];
+    machine_get_pokeymax_settings(words);
+    return words[0] == 0u && words[1] == 0u;
+}
+
+void machine_get_core_state(struct machine_core_state *state)
+{
+    state->options = (uint16_t)(s_cfg.sound_mode | (s_cfg.vbxe_off << 2) | (s_cfg.sio_fifo_off << 3));
+    machine_get_pokeymax_settings(state->pokeymax);
+}
+
+int machine_core_changed(const struct machine_core_state *old)
+{
+    struct machine_core_state now;
+    machine_get_core_state(&now);
+    return now.options != old->options || now.pokeymax[0] != old->pokeymax[0] ||
+           now.pokeymax[1] != old->pokeymax[1];
 }
 
 int machine_get_freezer_off(void) { return s_cfg.freezer_off != 0u; }

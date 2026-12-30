@@ -168,6 +168,13 @@ enum fpga_reg_index {
 
     REG_CORE_FEATURES,   /* R: index 51 — what this FPGA build has */
 
+    /* PokeyMAX settings store (RW): bits 15:0 of word 0 first. pokeycfg on
+     * the Atari writes the same store. All 0 = the core's defaults. */
+    REG_POKEYMAX_SET0,   /* index 52 */
+    REG_POKEYMAX_SET1,
+    REG_POKEYMAX_SET2,
+    REG_POKEYMAX_SET3,   /* index 55 */
+
     REG_COUNT
 };
 
@@ -175,6 +182,7 @@ enum fpga_reg_index {
 _Static_assert(REG_PADDLE_ADC15 - REG_PADDLE_ADC0 == 15, "paddle ADC regs must be contiguous");
 _Static_assert(REG_AUDIO_ADC3  - REG_AUDIO_ADC0  == 3, "audio ADC regs must be contiguous");
 _Static_assert(REG_CORE_OPTIONS == 19 && REG_CORE_FEATURES == 51, "core option indices must match fpga_interface.md");
+_Static_assert(REG_POKEYMAX_SET0 == 52 && REG_POKEYMAX_SET3 == 55, "PokeyMAX settings indices must match fpga_interface.md");
 _Static_assert(REG_PADDLE_ADC0 == 31, "paddle ADC base index must match fpga_interface.md");
 _Static_assert(REG_AUDIO_ADC0  == 47, "audio ADC base index must match fpga_interface.md v0.7");
 
@@ -249,6 +257,7 @@ enum fpga_sio_index {
 #define CORE_FEAT_POKEYMAX_BIT 0
 #define CORE_FEAT_VBXE_BIT     1
 #define CORE_FEAT_SIO_FIFO_BIT 2
+#define CORE_FEAT_PM_STORE_BIT 3      /* the PokeyMAX settings store */
 
 /* CONSOLE_INJECT / CONSOLE_PHYS (same bit layout) */
 #define CONSOLE_START_BIT     0

@@ -241,6 +241,7 @@ set_global_assignment -name VHDL_FILE pokeymax/sample/copper_tick.vhdl
 set_global_assignment -name VHDL_FILE pokeymax/sample/ram_slow.vhdl
 set_global_assignment -name VHDL_FILE pokeymax/sample/top.vhdl
 set_global_assignment -name VHDL_FILE a8core/pokeymax_atari.vhdl
+set_global_assignment -name VHDL_FILE a8core/pokeymax_settings_store.vhdl
 set_global_assignment -name VHDL_FILE a8core/cpu.vhd
 set_global_assignment -name VHDL_FILE a8core/atari5200core.vhd
 set_global_assignment -name VHDL_FILE a8core/wide_delay_line.vhdl

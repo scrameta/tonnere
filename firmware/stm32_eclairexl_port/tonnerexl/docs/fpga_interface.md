@@ -206,6 +206,10 @@ inside the fixed region). Index *n* below:
 | 49 | W | AUDIO_ADC2 (raw audio ADC rank/channel 2, bits 11:0) |
 | 50 | W | AUDIO_ADC3 (raw audio ADC rank/channel 3, bits 11:0) |
 | 51 | R | CORE_FEATURES (what this build has, §3) |
+| 52 | RW | POKEYMAX_SET0 (PokeyMAX settings word 0, bits 15:0, §3) |
+| 53 | RW | POKEYMAX_SET1 (word 0, bits 31:16) |
+| 54 | RW | POKEYMAX_SET2 (word 1, bits 15:0) |
+| 55 | RW | POKEYMAX_SET3 (word 1, bits 31:16) |
 
 Write-only registers read back as 0, so firmware must shadow any value it
 needs to modify (CONTROL, the aperture extensions, the keyboard matrix).
@@ -243,7 +247,13 @@ Atari window: 64K halfwords, one per Atari byte address, within the fixed region
 
 `CORE_OPTIONS` is 0 (all on) after an FPGA reset. A change needs a cold start:
 the sound chips take their mode at the 6502 reset. `CORE_FEATURES` (R) says what
-the build has, so what can be switched: PokeyMAX@0, VBXE@1, SIO FIFO@2.
+the build has, so what can be switched: PokeyMAX@0, VBXE@1, SIO FIFO@2, PokeyMAX settings store@3.
+
+`POKEYMAX_SET0`–`POKEYMAX_SET3` are the two words that a real PokeyMAX keeps in
+its flash. pokeycfg on the Atari writes the same registers when it stores, so
+read them again rather than trust a copy. All 0 means the core's defaults, and
+is what an FPGA reset leaves. The core takes them when the Atari is reset (in
+Atari 800 mode, at a cold reset). The firmware keeps them in the profile.
 
 `CONTROL.reset` is ORed with the physical console RESET key. In XL/XE mode it
 drives the 6502 reset line. In Atari 800 mode (`atari800-mode=1`) it drives

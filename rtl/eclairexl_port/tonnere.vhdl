@@ -519,7 +519,12 @@ architecture vhdl of tonnere is
   signal CART : std_logic_vector(5 downto 0);
   signal VIDEO : std_logic_vector(6 downto 0);
   signal CORE_OPTIONS : std_logic_vector(3 downto 0);
-  signal CORE_FEATURES : std_logic_vector(2 downto 0);
+  signal CORE_FEATURES : std_logic_vector(3 downto 0);
+  signal pokeymax_settings : std_logic_vector(63 downto 0);
+  signal pokeycfg_write : std_logic_vector(1 downto 0);
+  signal pokeycfg_write_data : std_logic_vector(31 downto 0);
+  signal stm_settings_write : std_logic_vector(3 downto 0);
+  signal stm_settings_write_data : std_logic_vector(63 downto 0);
   signal pokeymax_mode : std_logic_vector(1 downto 0);
   signal sio_fifo_switch : std_logic;
 
@@ -1142,6 +1147,7 @@ PORTA_gen:
       amy => GENERIC_AMY,
       sio_fifo => GENERIC_SIO_FIFO,
       audio_routing => GENERIC_AUDIO_ROUTING,
+      pokeymax_settings_store => 1,
       pokeymax_version => "TONNERE "
     )
     PORT MAP (
@@ -1161,6 +1167,9 @@ PORTA_gen:
       AUDIO_L => AUDIO_L_PCM,
       AUDIO_R => AUDIO_R_PCM,
       SIO_AUDIO => (others=>'0'),
+      POKEYMAX_SETTINGS => pokeymax_settings,
+      POKEYMAX_SETTINGS_WRITE => pokeycfg_write,
+      POKEYMAX_SETTINGS_WRITE_DATA => pokeycfg_write_data,
       POKEYMAX_MODE => pokeymax_mode,
       SIO_FIFO_SWITCH => sio_fifo_switch,
       CA1_IN => CA1_IN,
@@ -1346,6 +1355,9 @@ PORTA_gen:
       VIDEO => VIDEO,
       CORE_OPTIONS => CORE_OPTIONS,
       CORE_FEATURES => CORE_FEATURES,
+      POKEYMAX_SETTINGS => pokeymax_settings,
+      POKEYMAX_SETTINGS_WRITE => stm_settings_write,
+      POKEYMAX_SETTINGS_WRITE_DATA => stm_settings_write_data,
 
       KEYBOARD_MATRIX => KEYBOARD_MATRIX,
       KEYBOARD_SHIFT => KEYBOARD_SHIFT,
@@ -1400,10 +1412,24 @@ PORTA_gen:
   pokeymax_mode <= CORE_OPTIONS(1 downto 0); -- see atari800core
   sio_fifo_switch <= not(CORE_OPTIONS(3));
 
+  -- PokeyMAX's settings: Store in pokeycfg writes them, and the STM32 keeps them in the profile. They stay
+  -- when the Atari is reset, which is when they are taken
+  pokeymax_settings1 : entity work.pokeymax_settings_store
+    PORT MAP (
+      CLK => CLK,
+      RESET_N => RESET_N and SDRAM_RESET_N,
+      ATARI_WRITE => pokeycfg_write,
+      ATARI_WRITE_DATA => pokeycfg_write_data,
+      HOST_WRITE => stm_settings_write,
+      HOST_WRITE_DATA => stm_settings_write_data,
+      SETTINGS => pokeymax_settings
+    );
+
   -- and what is in this build, for the menu
   CORE_FEATURES(0) <= '1'; -- PokeyMAX, or its first two POKEYs
   CORE_FEATURES(1) <= '1' when GENERIC_VBXE=1 else '0';
   CORE_FEATURES(2) <= '1' when GENERIC_SIO_FIFO=1 else '0';
+  CORE_FEATURES(3) <= '1'; -- PokeyMAX settings store
 
   -- To STM
   CONSOLE_PHYS(0) <= CONSOL_START;

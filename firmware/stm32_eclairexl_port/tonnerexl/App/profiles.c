@@ -56,7 +56,8 @@ struct profile_flash_hdr {
     uint8_t  reserved[1];
     char     os_name[ROM_NAME_MAX];
     char     basic_name[ROM_NAME_MAX];
-    uint8_t  pad[FLASH_HDR_BYTES - 16u - 16u - (2u * ROM_NAME_MAX)];
+    uint32_t pokeymax[2];    /* was pad, so 0 (the defaults) in older profiles */
+    uint8_t  pad[FLASH_HDR_BYTES - 16u - 16u - (2u * ROM_NAME_MAX) - 8u];
 };
 
 struct freezer_flash_hdr {
@@ -558,6 +559,7 @@ int profile_load_flash(int profile, int apply_video)
     machine_set_vbxe_off(hdr.vbxe_off);
     machine_set_sio_fifo_off(hdr.sio_fifo_off);
     machine_set_freezer_off(hdr.freezer_off);
+    machine_set_pokeymax_settings(hdr.pokeymax);
     if (apply_video) {
         (void)machine_apply_video(hdr.video_mode, hdr.tv_pal,
                                   hdr.scanlines, hdr.csync);
@@ -647,6 +649,7 @@ int profile_save_flash(int profile)
     hdr.vbxe_off        = (uint8_t)(machine_get_vbxe_off() ? 1u : 0u);
     hdr.sio_fifo_off    = (uint8_t)(machine_get_sio_fifo_off() ? 1u : 0u);
     hdr.freezer_off     = (uint8_t)(machine_get_freezer_off() ? 1u : 0u);
+    machine_get_pokeymax_settings(hdr.pokeymax);
     copy_name(hdr.basic_name, basic_nm);
     copy_name(hdr.os_name, os_nm);
 
@@ -829,6 +832,19 @@ static int parse_cfg_line(char *line, int *video_dirty,
         machine_set_freezer_off(parse_off(val));
         return 1;
     }
+    if (ci_eq(key, "pokeymax")) {   /* two words in hex, or "default" */
+        uint32_t words[2] = { 0u, 0u };
+        if (!ci_eq(val, "default")) {
+            char *end;
+            words[0] = (uint32_t)strtoul(val, &end, 16);
+            if (end == val) return 0;
+            val = end;
+            words[1] = (uint32_t)strtoul(val, &end, 16);
+            if (end == val) return 0;
+        }
+        machine_set_pokeymax_settings(words);
+        return 1;
+    }
     return 0;
 }
 
@@ -861,7 +877,7 @@ unsigned profile_load_sd(int apply_video)
      * which streams ROMs through s_chunk. */
     file_init(f);
     if (file_open_name("/TONNERE.CFG", f) == SimpleFile_OK) {
-        char cfg_buf[384];
+        char cfg_buf[512];
         int got = 0;
         if (file_read(f, cfg_buf, (int)(sizeof(cfg_buf) - 1u), &got) == SimpleFile_OK && got > 0) {
             cfg_buf[got] = '\0';
@@ -913,6 +929,13 @@ int profile_save_sd(void)
     struct SimpleFile *f = prof_file_handle();
     if (!f) return -1;
 
+    uint32_t pm[2];
+    char pm_str[20] = "default";
+    machine_get_pokeymax_settings(pm);
+    if (pm[0] != 0u || pm[1] != 0u) {
+        (void)snprintf(pm_str, sizeof(pm_str), "%08lX %08lX", (unsigned long)pm[0], (unsigned long)pm[1]);
+    }
+
     int n = snprintf((char *)s_chunk, sizeof(s_chunk),
                      "# TonnereXL settings override\r\n"
                      "profile=%d\r\n"
@@ -930,7 +953,8 @@ int profile_save_sd(void)
                      "sound=%s\r\n"
                      "vbxe=%s\r\n"
                      "sio_fifo=%s\r\n"
-                     "freezer=%s\r\n",
+                     "freezer=%s\r\n"
+                     "pokeymax=%s\r\n",
                      s_active_profile,
                      (unsigned)machine_get_cpu_turbo(),
                      machine_get_cpu_vblank_only() ? 1 : 0,
@@ -946,7 +970,8 @@ int profile_save_sd(void)
                      k_sound_cfg[machine_get_sound_mode()],
                      machine_get_vbxe_off() ? "off" : "on",
                      machine_get_sio_fifo_off() ? "off" : "on",
-                     machine_get_freezer_off() ? "off" : "on");
+                     machine_get_freezer_off() ? "off" : "on",
+                     pm_str);
     if (n <= 0 || (size_t)n >= sizeof(s_chunk)) return -1;
 
     file_init(f);

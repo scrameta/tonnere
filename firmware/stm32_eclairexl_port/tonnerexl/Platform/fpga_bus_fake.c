@@ -56,7 +56,7 @@ fpga_status_t fpga_bus_init(void) {
     g.reg[REG_IFACE_MAGIC]   = FPGA_IFACE_MAGIC;
     g.reg[REG_IFACE_VERSION] = FPGA_IFACE_VERSION;
     g.reg[REG_CORE_FEATURES] = (1u<<CORE_FEAT_POKEYMAX_BIT) | (1u<<CORE_FEAT_VBXE_BIT) |
-                               (1u<<CORE_FEAT_SIO_FIFO_BIT);
+                               (1u<<CORE_FEAT_SIO_FIFO_BIT) | (1u<<CORE_FEAT_PM_STORE_BIT);
     if (fpga_iface_magic() != FPGA_IFACE_MAGIC) return FPGA_ERR_MAGIC;
     if (!fpga_iface_version_supported(fpga_iface_version())) return FPGA_ERR_VERSION;
     return FPGA_OK;
@@ -116,6 +116,16 @@ void fpga_set_core_options(uint16_t sound, int vbxe_off, int sio_fifo_off) {
     fpga_reg_write(REG_CORE_OPTIONS, v);
 }
 uint16_t fpga_core_features(void) { return fpga_reg_read(REG_CORE_FEATURES); }
+void fpga_set_pokeymax_settings(const uint32_t words[2]) {
+    fpga_reg_write(REG_POKEYMAX_SET0, (uint16_t)words[0]);
+    fpga_reg_write(REG_POKEYMAX_SET1, (uint16_t)(words[0] >> 16));
+    fpga_reg_write(REG_POKEYMAX_SET2, (uint16_t)words[1]);
+    fpga_reg_write(REG_POKEYMAX_SET3, (uint16_t)(words[1] >> 16));
+}
+void fpga_get_pokeymax_settings(uint32_t words[2]) {
+    words[0] = fpga_reg_read(REG_POKEYMAX_SET0) | ((uint32_t)fpga_reg_read(REG_POKEYMAX_SET1) << 16);
+    words[1] = fpga_reg_read(REG_POKEYMAX_SET2) | ((uint32_t)fpga_reg_read(REG_POKEYMAX_SET3) << 16);
+}
 
 /* ---- keyboard ---- */
 void fpga_kbd_matrix_write(uint16_t k0, uint16_t k1, uint16_t k2, uint16_t k3) {
