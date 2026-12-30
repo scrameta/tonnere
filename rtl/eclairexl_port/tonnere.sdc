@@ -7,6 +7,12 @@ create_clock -period 7.1MHz [get_ports PLL2[1]]
 create_clock -period 4.5MHz [get_ports PLL2[2]]
 
 derive_pll_clocks
+
+# SDRAM1_CLK as it leaves the FPGA: 180 degrees after the clock of the SDRAM controller
+create_generated_clock -name sdram1_clk \
+  -source [get_pins {pll_atari1|altpll_component|auto_generated|pll1|clk[3]}] \
+  [get_ports {SDRAM1_CLK}]
+
 derive_clock_uncertainty
 
 set_clock_groups -asynchronous \
@@ -24,7 +30,8 @@ set_clock_groups -asynchronous \
 			  pll_atari1|altpll_component|auto_generated|pll1|clk[0] \
 			  pll_atari1|altpll_component|auto_generated|pll1|clk[1] \
            pll_atari1|altpll_component|auto_generated|pll1|clk[2] \
-           pll_atari1|altpll_component|auto_generated|pll1|clk[3] } \
+           pll_atari1|altpll_component|auto_generated|pll1|clk[3] \
+           sdram1_clk } \
   -group { pll_hdmi1|altpll_component|auto_generated|pll1|clk[0] \
            pll_hdmi1|altpll_component|auto_generated|pll1|clk[1] } 
 			  			 
@@ -67,6 +74,34 @@ set_input_delay -clock $sram_clk -max 17.0 [get_ports {SRAM1_D[*]}]
 set_input_delay -clock $sram_clk -min  1.5 [get_ports {SRAM1_D[*]}]
 set_multicycle_path -setup -end 2 -from [get_ports {SRAM1_D[*]}]
 set_multicycle_path -hold  -end 1 -from [get_ports {SRAM1_D[*]}]
+
+# ---------------------------------------------------------------------------
+# SDRAM, driven by sdram_pins.vhdl. All of its registers are in the IOEs.
+#
+# The boards have a Winbond W9825G6KH-6 (LCSC C62246): at cas latency 3, 5.0ns access and 3.0 hold.
+# These are a bit wider, as on the EclaireXL v3, to cover the AS4C16M16SA of the schematic (-6: 5.0, 2.5)
+# and the IS42S16160J (5.4, 2.5) too.
+# Traces at 6ps/mm, from board/kicad: the clock is 27mm with its series resistor, the others 5 to 26mm.
+# ---------------------------------------------------------------------------
+set sdram_setup 1.5
+set sdram_hold 1.0
+set sdram_access 5.4
+set sdram_output_hold 2.5
+set sdram_trace_clock 0.16
+set sdram_trace_min 0.03
+set sdram_trace_max 0.16
+
+set sdram_outputs [get_ports {SDRAM1_DQ[*] SDRAM1_A[*] SDRAM1_BA[*] SDRAM1_RAS_N SDRAM1_CAS_N SDRAM1_WE_N SDRAM1_CS_N SDRAM1_CKE SDRAM1_LDQM SDRAM1_UDQM}]
+
+# Commands and write data: taken by the SDRAM at the next edge of SDRAM1_CLK
+set_output_delay -clock sdram1_clk -max [expr {$sdram_setup + $sdram_trace_max - $sdram_trace_clock}] $sdram_outputs
+set_output_delay -clock sdram1_clk -min [expr {-$sdram_hold + $sdram_trace_min - $sdram_trace_clock}] $sdram_outputs
+
+# Read data: taken at the second edge of CLK112 after the edge of SDRAM1_CLK that it comes from
+set_input_delay -clock sdram1_clk -max [expr {$sdram_access + $sdram_trace_clock + $sdram_trace_max}] [get_ports {SDRAM1_DQ[*]}]
+set_input_delay -clock sdram1_clk -min [expr {$sdram_output_hold + $sdram_trace_clock + $sdram_trace_min}] [get_ports {SDRAM1_DQ[*]}]
+set_multicycle_path -setup -end -from [get_clocks sdram1_clk] \
+  -to [get_clocks {pll_atari1|altpll_component|auto_generated|pll1|clk[2]}] 2
 
 # Waive port rate check on DAC outputs.
 # Slow/100C model is overly pessimistic for 5-40C operating range.
