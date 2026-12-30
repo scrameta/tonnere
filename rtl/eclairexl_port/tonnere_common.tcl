@@ -52,6 +52,20 @@ set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_OE_N
 set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SRAM1_D[*]
 set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to SRAM1_D[*]
 
+# SDRAM: sdram_pins has all of its registers for the pins in the IOEs, see tonnere.sdc for the timing.
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_A[*]
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_BA[*]
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_CKE
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_CS_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_RAS_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_CAS_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_WE_N
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_LDQM
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_UDQM
+set_instance_assignment -name FAST_OUTPUT_REGISTER ON -to SDRAM1_DQ[*]
+set_instance_assignment -name FAST_OUTPUT_ENABLE_REGISTER ON -to SDRAM1_DQ[*]
+set_instance_assignment -name FAST_INPUT_REGISTER ON -to SDRAM1_DQ[*]
+
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2P
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D2N
 set_instance_assignment -name CURRENT_STRENGTH_NEW 8MA -to HDMI_D1P
@@ -129,6 +143,20 @@ set_global_assignment -name VHDL_FILE hdmi/encoder.vhd
 set_global_assignment -name VHDL_FILE hdmi/dvi.vhd
 set_global_assignment -name VHDL_FILE reset_gen.vhdl
 set_global_assignment -name VHDL_FILE components/sdram_statemachine.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_pkg.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_timer.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_bank.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_port.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_refresh.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_or_before.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_arbiter.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_init.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_pins.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_multiport.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_cache_ram.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_cache.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_byte_port.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_atari.vhdl
 set_global_assignment -name VHDL_FILE components/syncreset_enable_divider.vhd
 set_global_assignment -name VHDL_FILE pokeymax/audiotypes.vhdl
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_mem_pkg.vhd

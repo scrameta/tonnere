@@ -288,6 +288,8 @@ architecture vhdl of tonnere is
   constant GENERIC_SIO_FIFO      : integer := 1;
   constant GENERIC_AUDIO_ROUTING : integer := 1;
   constant GENERIC_VBXE          : integer := 1; -- VBXE, with its 512K in SRAM1
+  -- 1:sdram_multiport, with a cache for the core and a port of its own for the sample RAM. 0:sdram_statemachine
+  constant GENERIC_NEW_SDRAM     : integer := 1;
 
   ---------------------------------------------------------------------------
   -- Components  (only those still used on Tonnere)
@@ -434,6 +436,13 @@ architecture vhdl of tonnere is
   signal SDRAM_WRITE_ENABLE : std_logic;
   signal SDRAM_ADDR : STD_LOGIC_VECTOR(22 DOWNTO 0);
   signal SDRAM_DO   : STD_LOGIC_VECTOR(31 DOWNTO 0);
+  -- PokeyMAX's sample RAM, only with GENERIC_NEW_SDRAM=1. Else it is in the core's SDRAM
+  signal SAMPLE_RAM_REQUEST      : std_logic;
+  signal SAMPLE_RAM_READY        : std_logic;
+  signal SAMPLE_RAM_WRITE_ENABLE : std_logic;
+  signal SAMPLE_RAM_ADDR         : std_logic_vector(15 downto 0);
+  signal SAMPLE_RAM_WRITE_DATA   : std_logic_vector(7 downto 0);
+  signal SAMPLE_RAM_READ_DATA    : std_logic_vector(7 downto 0);
 
   signal ANTIC_REFRESH : std_logic;
 
@@ -666,10 +675,6 @@ architecture vhdl of tonnere is
   signal spi_flash_di : std_logic;   -- flash MISO from SFL/EPCQ
   signal sfl_data_out : std_logic;  -- SFL data_out 
 
-  -- SDRAM data-in width bridge: Eclaire's sdram_statemachine takes DATA_IN
-  -- from PBI_WRITE_DATA; keep that wiring.
-  -- (SDRAM_DI naming from the simple_sdram bring-up is dropped.)
-
 begin
 
   ---------------------------------------------------------------------------
@@ -747,13 +752,19 @@ begin
   ESP_MISO  <= 'Z';                      -- TODO(tonnere): ESP32 SPI slave
 
   ---------------------------------------------------------------------------
-  -- SDRAM  (AS4C16M16SA). Same statemachine/generics as Eclaire.
-  -- DATA_IN comes from PBI_WRITE_DATA (as Eclaire), not the simple_sdram
-  -- SDRAM_DI signal (removed).
+  -- SDRAM  (32MB: W9825G6KH-6, or an AS4C16M16SA as in the schematic)
+  -- Bank 0 is the core's 8MB, through a 4KB cache: what doesn't fit in SRAM2, as cartridges and
+  -- the RAM above 512K. The STM32 writes through the core too, so the cache sees that.
+  -- Bank 1 has PokeyMAX's sample RAM, on its own port.
   ---------------------------------------------------------------------------
-  sdram_adaptor : entity work.sdram_statemachine
-    GENERIC MAP(ADDRESS_WIDTH => 22, AP_BIT => 10, COLUMN_WIDTH => 8, ROW_WIDTH => 12)
-    PORT MAP(
+  sdram_adaptor : entity work.sdram_atari
+    GENERIC MAP (
+      multiport        => GENERIC_NEW_SDRAM,
+      sample_port      => GENERIC_SAMPLE,
+      cache_bits       => 12,
+      cache_registered => 1          -- 0 is a clock faster, with a longer path to the 6502
+    )
+    PORT MAP (
       CLK_SYSTEM => CLK,
       CLK_SDRAM  => CLK_SDRAM,
       RESET_N    => RESET_N,
@@ -766,8 +777,17 @@ begin
       REFRESH    => ANTIC_REFRESH,
       ADDRESS_IN => SDRAM_ADDR,
       DATA_IN    => PBI_WRITE_DATA(31 downto 0),
-      SDRAM_DQ   => SDRAM1_DQ,
       COMPLETE   => SDRAM_REQUEST_COMPLETE,
+      DATA_OUT   => SDRAM_DO,
+      SAMPLE_RAM_REQUEST      => SAMPLE_RAM_REQUEST,
+      SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+      SAMPLE_RAM_ADDR         => SAMPLE_RAM_ADDR,
+      SAMPLE_RAM_WRITE_DATA   => SAMPLE_RAM_WRITE_DATA,
+      SAMPLE_RAM_READY        => SAMPLE_RAM_READY,
+      SAMPLE_RAM_READ_DATA    => SAMPLE_RAM_READ_DATA,
+      reset_client_n => SDRAM_RESET_N,
+      SDRAM_ADDR => SDRAM1_A,
+      SDRAM_DQ   => SDRAM1_DQ,
       SDRAM_BA0  => SDRAM1_BA(0),
       SDRAM_BA1  => SDRAM1_BA(1),
       SDRAM_CKE  => SDRAM1_CKE,
@@ -776,13 +796,9 @@ begin
       SDRAM_CAS_N=> SDRAM1_CAS_N,
       SDRAM_WE_N => SDRAM1_WE_N,
       SDRAM_ldqm => SDRAM1_LDQM,
-      SDRAM_udqm => SDRAM1_UDQM,
-      DATA_OUT   => SDRAM_DO,
-      SDRAM_ADDR => SDRAM1_A(11 downto 0),
-      reset_client_n => SDRAM_RESET_N
+      SDRAM_udqm => SDRAM1_UDQM
     );
 
-  SDRAM1_A(12) <= '0';
   SDRAM1_CLK   <= CLK112_N;   -- Tonnere: dedicated 180deg output clock pin
 
   ---------------------------------------------------------------------------
@@ -1121,6 +1137,7 @@ PORTA_gen:
       psg => GENERIC_PSG,
       sample => GENERIC_SAMPLE,
       copper => GENERIC_COPPER,
+      sample_ram_port => GENERIC_NEW_SDRAM,
       sample_ram_fast_bits => 11*GENERIC_COPPER, -- 2K in block RAM for the copper
       amy => GENERIC_AMY,
       sio_fifo => GENERIC_SIO_FIFO,
@@ -1208,6 +1225,12 @@ PORTA_gen:
       SDRAM_WRITE_ENABLE => SDRAM_WRITE_ENABLE,
       SDRAM_ADDR => SDRAM_ADDR,
       SDRAM_DO => SDRAM_DO,
+      SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
+      SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
+      SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
+      SAMPLE_RAM_WRITE_DATA => SAMPLE_RAM_WRITE_DATA,
+      SAMPLE_RAM_READY => SAMPLE_RAM_READY,
+      SAMPLE_RAM_READ_DATA => SAMPLE_RAM_READ_DATA,
       ANTIC_REFRESH => ANTIC_REFRESH,
       ANTIC_RNMI_N => ANTIC_RNMI_N,
       RAM_ADDR => RAM_ADDR,
