@@ -509,6 +509,10 @@ architecture vhdl of tonnere is
   signal PERFORMANCE : std_logic_vector(8 downto 0);
   signal CART : std_logic_vector(5 downto 0);
   signal VIDEO : std_logic_vector(6 downto 0);
+  signal CORE_OPTIONS : std_logic_vector(3 downto 0);
+  signal CORE_FEATURES : std_logic_vector(2 downto 0);
+  signal pokeymax_mode : std_logic_vector(1 downto 0);
+  signal sio_fifo_switch : std_logic;
 
   signal CONSOLE_INJECT : std_logic_vector(2 downto 0);
   signal CONSOLE_PHYS : std_logic_vector(2 downto 0);
@@ -1092,9 +1096,9 @@ PORTA_gen:
   end process;
 
   ---------------------------------------------------------------------------
-  -- VBXE settings. TODO(tonnere): from the user, through the STM32
+  -- VBXE settings. TODO(tonnere): the rest from the user too, through the STM32
   ---------------------------------------------------------------------------
-  VBXE_SWITCH     <= '1'; -- on
+  VBXE_SWITCH     <= not(CORE_OPTIONS(2)); -- by the user, in the menu
   VBXE_REG_BASE   <= '0'; -- registers at $D640 (0) or $D740 (1)
   VBXE_VER_127    <= '1'; -- core version 1.26 (0) or 1.27 (1)
   VBXE_TURBO      <= '0'; -- fast blitter, uses all the free RAM cycles
@@ -1140,6 +1144,8 @@ PORTA_gen:
       AUDIO_L => AUDIO_L_PCM,
       AUDIO_R => AUDIO_R_PCM,
       SIO_AUDIO => (others=>'0'),
+      POKEYMAX_MODE => pokeymax_mode,
+      SIO_FIFO_SWITCH => sio_fifo_switch,
       CA1_IN => CA1_IN,
       CB1_IN => CB1_IN,
       CA2_IN => CA2_IN,
@@ -1272,7 +1278,7 @@ PORTA_gen:
 
   fsmc_adapt1 : entity work.fsmc_adaptor
     GENERIC MAP (
-      version => 1
+      version => 2
     )
     PORT MAP (
       CLK => CLK,
@@ -1315,6 +1321,8 @@ PORTA_gen:
       PERFORMANCE => PERFORMANCE,
       CART => CART,
       VIDEO => VIDEO,
+      CORE_OPTIONS => CORE_OPTIONS,
+      CORE_FEATURES => CORE_FEATURES,
 
       KEYBOARD_MATRIX => KEYBOARD_MATRIX,
       KEYBOARD_SHIFT => KEYBOARD_SHIFT,
@@ -1364,6 +1372,15 @@ PORTA_gen:
   PAL <= video(4);
   scanlines <= VIDEO(5);
   csync <= VIDEO(6);
+
+  -- what the user can turn off: 0 is on
+  pokeymax_mode <= CORE_OPTIONS(1 downto 0); -- see atari800core
+  sio_fifo_switch <= not(CORE_OPTIONS(3));
+
+  -- and what is in this build, for the menu
+  CORE_FEATURES(0) <= '1'; -- PokeyMAX, or its first two POKEYs
+  CORE_FEATURES(1) <= '1' when GENERIC_VBXE=1 else '0';
+  CORE_FEATURES(2) <= '1' when GENERIC_SIO_FIFO=1 else '0';
 
   -- To STM
   CONSOLE_PHYS(0) <= CONSOL_START;

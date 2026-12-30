@@ -5,7 +5,7 @@ use ieee.std_logic_misc.all;   -- and_reduce
 
 entity fsmc_adaptor is
   generic (
-    version : integer := 1  -- IFACE_VERSION; 1 = first complete interface
+    version : integer := 2  -- IFACE_VERSION; 1 = first complete interface, 2 = with CORE_OPTIONS and CORE_FEATURES
   );
   port (
     CLK                     : in    std_logic;
@@ -47,6 +47,8 @@ entity fsmc_adaptor is
     PERFORMANCE             : out   std_logic_vector(8 downto 0);
     CART                    : out   std_logic_vector(5 downto 0);
     VIDEO                   : out   std_logic_vector(6 downto 0);
+    CORE_OPTIONS            : out   std_logic_vector(3 downto 0); -- what the user turned off: 0 is all on
+    CORE_FEATURES           : in    std_logic_vector(2 downto 0); -- what this build has
 
     -- Keyboard and console input injection
     KEYBOARD_MATRIX         : out   std_logic_vector(63 downto 0);
@@ -161,6 +163,7 @@ architecture vhdl of fsmc_adaptor is
   signal PERFORMANCE_REG,      PERFORMANCE_NEXT      : std_logic_vector(8 downto 0);
   signal CART_REG,             CART_NEXT             : std_logic_vector(5 downto 0);
   signal VIDEO_REG,            VIDEO_NEXT            : std_logic_vector(6 downto 0);
+  signal CORE_OPTIONS_REG,     CORE_OPTIONS_NEXT     : std_logic_vector(3 downto 0);
 
   signal KEYBOARD_MATRIX_REG,  KEYBOARD_MATRIX_NEXT  : std_logic_vector(63 downto 0);
   signal KEYBOARD_SHIFT_REG,   KEYBOARD_SHIFT_NEXT   : std_logic;
@@ -245,6 +248,7 @@ begin
       PERFORMANCE_REG      <= (others=>'0');
       CART_REG             <= (others=>'0');
       VIDEO_REG            <= (others=>'0');
+      CORE_OPTIONS_REG     <= (others=>'0');
       READ_DATA_REG        <= (others=>'0');
       DMA_ADDR_FETCH_REG   <= (others=>'0');
       DMA_DATA_OUT_REG     <= (others=>'0');
@@ -282,6 +286,7 @@ begin
       PERFORMANCE_REG      <= PERFORMANCE_NEXT;
       CART_REG             <= CART_NEXT;
       VIDEO_REG            <= VIDEO_NEXT;
+      CORE_OPTIONS_REG     <= CORE_OPTIONS_NEXT;
       READ_DATA_REG        <= READ_DATA_NEXT;
       DMA_ADDR_FETCH_REG   <= DMA_ADDR_FETCH_NEXT;
       DMA_DATA_OUT_REG     <= DMA_DATA_OUT_NEXT;
@@ -634,6 +639,7 @@ decode_addr : entity work.complete_address_decoder
     JOY0_PHYS, JOY1_PHYS,
     JOY2_PHYS, JOY3_PHYS,
     IRQ_ENABLE_REG, IRQ_PENDING_REG,
+    CORE_FEATURES,
 	 DEBUG0, DEBUG1, DEBUG2, DEBUG3
   )
   begin
@@ -673,6 +679,9 @@ decode_addr : entity work.complete_address_decoder
     if (REG_ADDR_DECODED(28)='1') then -- DEBUG3
       REG_DATA <= DEBUG3;
     end if;
+    if (REG_ADDR_DECODED(51)='1') then -- CORE_FEATURES
+      REG_DATA(2 downto 0) <= CORE_FEATURES;
+    end if;
   end process;
 
   -- Register writes
@@ -698,6 +707,7 @@ decode_addr : entity work.complete_address_decoder
 	 PERFORMANCE_REG,
 	 CART_REG,
 	 VIDEO_REG,
+    CORE_OPTIONS_REG,
 	 POT_RESET_REG,
     AUDIO_ADC0_REG,
     AUDIO_ADC1_REG,
@@ -726,6 +736,7 @@ decode_addr : entity work.complete_address_decoder
     PERFORMANCE_NEXT      <= PERFORMANCE_REG;
     CART_NEXT             <= CART_REG;
     VIDEO_NEXT            <= VIDEO_REG;
+    CORE_OPTIONS_NEXT     <= CORE_OPTIONS_REG;
     POT_RESET_NEXT        <= POT_RESET_REG;
     AUDIO_ADC0_NEXT       <= AUDIO_ADC0_REG;
     AUDIO_ADC1_NEXT       <= AUDIO_ADC1_REG;
@@ -757,6 +768,9 @@ decode_addr : entity work.complete_address_decoder
       end if;
       if (REG_ADDR_DECODED(6)='1') then  -- VIDEO
         VIDEO_NEXT <= ACTION_FIFO_D(6 downto 0);
+      end if;
+      if (REG_ADDR_DECODED(19)='1') then  -- CORE_OPTIONS
+        CORE_OPTIONS_NEXT <= ACTION_FIFO_D(3 downto 0);
       end if;
       if (REG_ADDR_DECODED(7)='1') then  -- KBD1
         KEYBOARD_MATRIX_NEXT(15 downto 0) <= ACTION_FIFO_D;
@@ -863,6 +877,7 @@ decode_addr : entity work.complete_address_decoder
   PERFORMANCE      <= PERFORMANCE_REG;
   CART             <= CART_REG;
   VIDEO            <= VIDEO_REG;
+  CORE_OPTIONS     <= CORE_OPTIONS_REG;
                                       
   KEYBOARD_MATRIX  <= KEYBOARD_MATRIX_REG;
   KEYBOARD_SHIFT   <= KEYBOARD_SHIFT_REG;

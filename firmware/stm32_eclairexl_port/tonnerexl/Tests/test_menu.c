@@ -605,7 +605,7 @@ static void test_mainmenu_settings_and_debug(void)
      * row 3 (System): Down, Right -> 128K, Right -> 320K(Compy)
      * row 4 (ROM): Down -> Keyboard
      * row 5 (Keyboard): Fire -> ANSI
-     * row 6 (FujiNet): Down, Right -> NoDisk
+     * row 6 (Options): Fire opens it, there down to FujiNet, Right -> NoDisk
      * hotkeys: 'n' (NTSC) + 'v' (VGA) -> immediate apply
      * Esc -> exit with RESUME */
     static const struct menu_input settings_evs[] = {
@@ -622,8 +622,11 @@ static void test_mainmenu_settings_and_debug(void)
         {  0, 1, 0, 0, 0   }, /* -> ROM */
         {  0, 1, 0, 0, 0   }, /* -> Keyboard */
         {  0, 0, 1, 0, 0   }, /* Fire -> ANSI */
-        {  0, 1, 0, 0, 0   }, /* -> FujiNet */
+        {  0, 1, 0, 0, 0   }, /* -> Options */
+        {  0, 0, 1, 0, 0   }, /* open */
+        {  0, 4, 0, 0, 0   }, /* -> FujiNet */
         {  1, 0, 0, 0, 0   }, /* NoDisk */
+        {  0, 0, 0, 1, 0   }, /* Escape, back to the settings */
         {  0, 0, 0, 0, 'n' }, /* hotkey NTSC (lowercase) */
         {  0, 0, 0, 0, 'v' }, /* hotkey VGA  (lowercase) */
         {  0, 0, 0, 1, 0   }, /* Escape */
@@ -668,6 +671,85 @@ static void test_mainmenu_settings_and_debug(void)
     CHECK_EQ_U32(fake_fpga_get_reg(REG_FREEZE_DATA_CTRL),
                  (uint16_t)(0xC5u | (1u << FREEZE_READ_BIT) |
                             (1u << FREEZE_WRITE_BIT) | (1u << FREEZE_MATCH_BIT)));
+}
+
+static uint16_t core_options_reg(void) { return fake_fpga_get_reg(REG_CORE_OPTIONS); }
+
+static void test_options_menu(void)
+{
+    CHECK(fpga_bus_init() == FPGA_OK);
+    machine_config_init();
+    machine_config_apply_all(1);
+    console_init();
+    CHECK_EQ_U32(core_options_reg(), 0u);
+
+    /* Every core option, then Exit in the menu itself. The Atari must reboot. */
+    static const struct menu_input change_evs[] = {
+        { 0, 6, 0, 0, 0 },  /* -> Options */
+        { 0, 0, 1, 0, 0 },
+        { 1, 0, 0, 0, 0 },  /* stereo */
+        { 1, 0, 0, 0, 0 },  /* mono */
+        { 1, 0, 0, 0, 0 },  /* still mono */
+        { 0, 1, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },  /* VBXE off */
+        { 0, 1, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },  /* SIO FIFO off */
+        { 0, 9, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },  /* Exit */
+        { 0, 0, 0, 1, 0 },
+    };
+    run_events(change_evs, (unsigned)(sizeof(change_evs) / sizeof(change_evs[0])));
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_COLD_REBOOT);
+    CHECK_EQ_U32(core_options_reg(), 0x0Eu);
+
+    /* An FPGA reset (video PLL change) clears the register: it must come back. */
+    fake_fpga_set_reg(REG_CORE_OPTIONS, 0u);
+    CHECK_EQ_U32((unsigned)machine_apply_video(VIDEO_MODE_RGB, 1, 0, 0), 0u);
+    CHECK_EQ_U32(core_options_reg(), 0x0Eu);
+    CHECK_EQ_U32((unsigned)(fake_fpga_get_reg(REG_CONTROL) &
+                            ((1u << CTRL_RESET_BIT) | (1u << CTRL_COLD_RESET_BIT))), 0u);
+
+    /* There and back again is no change, so no reboot. */
+    static const struct menu_input same_evs[] = {
+        { 0, 6, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },
+        { 0, 1, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },
+        { 0, 0, 1, 0, 0 },
+        { 0, 0, 0, 1, 0 },
+        { 0, 0, 0, 1, 0 },
+    };
+    run_events(same_evs, (unsigned)(sizeof(same_evs) / sizeof(same_evs[0])));
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_RESUME);
+
+    /* A build without them (or interface version 1): None, and no change. */
+    machine_config_init();
+    machine_config_apply_all(1);
+    fake_fpga_set_reg(REG_CORE_FEATURES, 0u);
+    static const struct menu_input none_evs[] = {
+        { 0, 0, 1, 0, 0 },
+        { 0, 1, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },
+        { 0, 1, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },
+        { 0, 0, 0, 1, 0 },
+        { 0, 0, 0, 1, 0 },
+    };
+    struct menu_input none_all[8] = { { 0, 6, 0, 0, 0 } };
+    memcpy(&none_all[1], none_evs, sizeof(none_evs));
+    run_events(none_all, 8u);
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_RESUME);
+    CHECK_EQ_U32(core_options_reg(), 0u);
+
+    /* Turbo freezer: only on with a ROM and the user's switch. */
+    machine_set_freezer_enable(1);
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_EN_BIT)) != 0);
+    machine_set_freezer_off(1);
+    CHECK(!machine_get_freezer_enable());
+    machine_reboot(MACHINE_REBOOT_COLD);
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_EN_BIT)) == 0);
+    machine_set_freezer_off(0);
+    CHECK((fake_fpga_get_reg(REG_CONTROL) & (1u << CTRL_FREEZER_EN_BIT)) != 0);
 }
 
 static void test_mainmenu_devices_and_cart(void)
@@ -799,6 +881,9 @@ static void test_profiles_and_roms(void)
     machine_set_system(0, 6u);
     machine_set_key_type(KEY_TYPE_ISO);
     machine_set_fujinet_mode(FUJINET_MODE_NODISK);
+    machine_set_sound_mode(SOUND_MODE_MONO);
+    machine_set_sio_fifo_off(1);
+    machine_set_freezer_off(1);
     CHECK(machine_apply_video(VIDEO_MODE_VGA, 0, 1, 0) == 0);
     CHECK(profile_save_flash(1) == 0);
 
@@ -817,6 +902,10 @@ static void test_profiles_and_roms(void)
     machine_set_system(1, 4u);
     machine_set_key_type(KEY_TYPE_ANSI);
     machine_set_fujinet_mode(FUJINET_MODE_OFF);
+    machine_set_sound_mode(SOUND_MODE_POKEYMAX);
+    machine_set_vbxe_off(1);
+    machine_set_sio_fifo_off(0);
+    machine_set_freezer_off(0);
     CHECK(machine_apply_video(VIDEO_MODE_HDMI, 1, 0, 0) == 0);
     CHECK(profile_save_flash(2) == 0);
 
@@ -838,7 +927,9 @@ static void test_profiles_and_roms(void)
     CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_NODISK);
     CHECK_EQ_U32(machine_get_video_mode(), VIDEO_MODE_VGA);
     CHECK_EQ_U32((unsigned)machine_get_tv_pal(), 0u);
-    CHECK(machine_get_freezer_enable());
+    CHECK_EQ_U32(core_options_reg(), 0x0Au); /* mono, no SIO FIFO */
+    CHECK(profile_has_freezer_rom());
+    CHECK(!machine_get_freezer_enable());
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0u), 0xA0u);
     CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x30u);
     CHECK_EQ_U32(sdram_byte(ROM_BRAM_OS_PHYS_WORD, 0u), 0xA0u);
@@ -852,6 +943,8 @@ static void test_profiles_and_roms(void)
     CHECK_EQ_U32(machine_get_ram_select(), 4u);
     CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
     CHECK_EQ_U32(machine_get_fujinet_mode(), FUJINET_MODE_OFF);
+    CHECK_EQ_U32(core_options_reg(), 0x04u); /* just VBXE off */
+    CHECK(machine_get_freezer_enable());
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x0000u), 0xFFu);
     CHECK_EQ_U32(sdram_byte(ROM_OS_PHYS_WORD, 0x1800u), 0x50u);
     CHECK_EQ_U32(sdram_byte(ROM_BASIC_PHYS_WORD, 0u), 0x70u);
@@ -881,6 +974,10 @@ static void test_profiles_and_roms(void)
     machine_set_cpu_turbo(4u, 1);
     machine_set_key_type(KEY_TYPE_ANSI);
     machine_set_fujinet_mode(FUJINET_MODE_ON);
+    machine_set_sound_mode(SOUND_MODE_STEREO);
+    machine_set_vbxe_off(1);
+    machine_set_sio_fifo_off(1);
+    machine_set_freezer_off(1);
     CHECK(profile_save_sd() == 0);
 
     machine_config_init();
@@ -891,6 +988,8 @@ static void test_profiles_and_roms(void)
     CHECK_EQ_U32(machine_get_cpu_turbo(), 4u);
     CHECK_EQ_U32((unsigned)machine_get_cpu_vblank_only(), 1u);
     CHECK_EQ_U32(machine_get_key_type(), KEY_TYPE_ANSI);
+    CHECK_EQ_U32(core_options_reg(), 0x0Du);
+    CHECK(machine_get_freezer_off());
 
     /* SD ROM auto-override (/atarixl.rom) */
     write_rom_file("/atarixl.rom", ROM_OS_BYTES, 0x99u);
@@ -1115,6 +1214,7 @@ void run_menu_tests(void)
     test_machine_config_and_reboot();
     test_cartridge_loader();
     test_mainmenu_settings_and_debug();
+    test_options_menu();
     test_mainmenu_devices_and_cart();
     test_profiles_and_roms();
     test_profile_flash_pack();

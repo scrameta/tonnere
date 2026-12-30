@@ -49,7 +49,11 @@ struct profile_flash_hdr {
     uint8_t  scanlines;
     uint8_t  csync;
     uint8_t  fujinet_mode;
-    uint8_t  reserved[5];
+    uint8_t  sound_mode;     /* these four were reserved, so 0 in older profiles */
+    uint8_t  vbxe_off;
+    uint8_t  sio_fifo_off;
+    uint8_t  freezer_off;
+    uint8_t  reserved[1];
     char     os_name[ROM_NAME_MAX];
     char     basic_name[ROM_NAME_MAX];
     uint8_t  pad[FLASH_HDR_BYTES - 16u - 16u - (2u * ROM_NAME_MAX)];
@@ -550,6 +554,10 @@ int profile_load_flash(int profile, int apply_video)
     machine_set_system(hdr.atari800_mode, hdr.ram_select);
     machine_set_key_type(hdr.key_type);
     machine_set_fujinet_mode(hdr.fujinet_mode);
+    machine_set_sound_mode(hdr.sound_mode);
+    machine_set_vbxe_off(hdr.vbxe_off);
+    machine_set_sio_fifo_off(hdr.sio_fifo_off);
+    machine_set_freezer_off(hdr.freezer_off);
     if (apply_video) {
         (void)machine_apply_video(hdr.video_mode, hdr.tv_pal,
                                   hdr.scanlines, hdr.csync);
@@ -635,6 +643,10 @@ int profile_save_flash(int profile)
     hdr.scanlines       = (uint8_t)(machine_get_scanlines() ? 1u : 0u);
     hdr.csync           = (uint8_t)(machine_get_csync() ? 1u : 0u);
     hdr.fujinet_mode    = machine_get_fujinet_mode();
+    hdr.sound_mode      = machine_get_sound_mode();
+    hdr.vbxe_off        = (uint8_t)(machine_get_vbxe_off() ? 1u : 0u);
+    hdr.sio_fifo_off    = (uint8_t)(machine_get_sio_fifo_off() ? 1u : 0u);
+    hdr.freezer_off     = (uint8_t)(machine_get_freezer_off() ? 1u : 0u);
     copy_name(hdr.basic_name, basic_nm);
     copy_name(hdr.os_name, os_nm);
 
@@ -709,6 +721,11 @@ static int parse_video_mode(const char *val)
     if (ci_eq(val, "vga"))        return VIDEO_MODE_VGA;
     if (ci_eq(val, "composite"))  return VIDEO_MODE_COMPOSITE;
     return atoi(val);
+}
+
+static int parse_off(const char *val)
+{
+    return ci_eq(val, "off") || ci_eq(val, "0");
 }
 
 static int parse_cfg_line(char *line, int *video_dirty,
@@ -793,6 +810,25 @@ static int parse_cfg_line(char *line, int *video_dirty,
         machine_set_fujinet_mode(fm);
         return 1;
     }
+    if (ci_eq(key, "sound")) {
+        uint8_t sm = SOUND_MODE_POKEYMAX;
+        if (ci_eq(val, "stereo") || atoi(val) == 1)      sm = SOUND_MODE_STEREO;
+        else if (ci_eq(val, "mono") || atoi(val) == 2)   sm = SOUND_MODE_MONO;
+        machine_set_sound_mode(sm);
+        return 1;
+    }
+    if (ci_eq(key, "vbxe")) {
+        machine_set_vbxe_off(parse_off(val));
+        return 1;
+    }
+    if (ci_eq(key, "sio_fifo")) {
+        machine_set_sio_fifo_off(parse_off(val));
+        return 1;
+    }
+    if (ci_eq(key, "freezer")) {
+        machine_set_freezer_off(parse_off(val));
+        return 1;
+    }
     return 0;
 }
 
@@ -872,6 +908,7 @@ unsigned profile_load_sd(int apply_video)
 
 int profile_save_sd(void)
 {
+    static const char *const k_sound_cfg[] = { "pokeymax", "stereo", "mono" };
     if (!sd_media_is_mounted()) return -1;
     struct SimpleFile *f = prof_file_handle();
     if (!f) return -1;
@@ -889,7 +926,11 @@ int profile_save_sd(void)
                      "tv=%s\r\n"
                      "scanlines=%d\r\n"
                      "csync=%d\r\n"
-                     "fujinet=%s\r\n",
+                     "fujinet=%s\r\n"
+                     "sound=%s\r\n"
+                     "vbxe=%s\r\n"
+                     "sio_fifo=%s\r\n"
+                     "freezer=%s\r\n",
                      s_active_profile,
                      (unsigned)machine_get_cpu_turbo(),
                      machine_get_cpu_vblank_only() ? 1 : 0,
@@ -901,7 +942,11 @@ int profile_save_sd(void)
                      machine_tv_standard_str(machine_get_tv_pal()),
                      machine_get_scanlines() ? 1 : 0,
                      machine_get_csync() ? 1 : 0,
-                     machine_fujinet_mode_str(machine_get_fujinet_mode()));
+                     machine_fujinet_mode_str(machine_get_fujinet_mode()),
+                     k_sound_cfg[machine_get_sound_mode()],
+                     machine_get_vbxe_off() ? "off" : "on",
+                     machine_get_sio_fifo_off() ? "off" : "on",
+                     machine_get_freezer_off() ? "off" : "on");
     if (n <= 0 || (size_t)n >= sizeof(s_chunk)) return -1;
 
     file_init(f);

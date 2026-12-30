@@ -423,6 +423,138 @@ int mainmenu_devices(void)
 }
 
 /* =========================================================================
+ * Options menu (from the settings menu): core hardware on/off, and FujiNet
+ * ========================================================================= */
+
+static void print_switch(const char *name, int present, int off)
+{
+    console_printf("%s:%s", name, !present ? "None" : off ? "Off" : "On");
+}
+
+static void menu_print_sound(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    console_printf("Sound:%s", machine_has_pokeymax()
+                                   ? machine_sound_mode_str(machine_get_sound_mode())
+                                   : "None");
+}
+
+static int menu_act_sound(void *menu_data, struct menu_input *in, void *user_data)
+{
+    int mode = (int)machine_get_sound_mode();
+    (void)menu_data;
+    (void)user_data;
+
+    if (!machine_has_pokeymax()) return 0;
+    if (in->fire) {
+        mode = (mode + 1) % (SOUND_MODE_MAX + 1);
+    } else {
+        mode += in->x;
+        if (mode < 0) mode = 0;
+        if (mode > SOUND_MODE_MAX) mode = SOUND_MODE_MAX;
+    }
+    machine_set_sound_mode((uint8_t)mode);
+    return 0;
+}
+
+static void menu_print_vbxe(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    print_switch("VBXE", machine_has_vbxe(), machine_get_vbxe_off());
+}
+
+static int menu_act_vbxe(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    if (machine_has_vbxe()) machine_set_vbxe_off(!machine_get_vbxe_off());
+    return 0;
+}
+
+static void menu_print_sio_fifo(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    print_switch("SIO FIFO", machine_has_sio_fifo(), machine_get_sio_fifo_off());
+}
+
+static int menu_act_sio_fifo(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    if (machine_has_sio_fifo()) machine_set_sio_fifo_off(!machine_get_sio_fifo_off());
+    return 0;
+}
+
+static void menu_print_turbo_freezer(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    print_switch("Turbo freezer", profile_has_freezer_rom(), machine_get_freezer_off());
+}
+
+static int menu_act_turbo_freezer(void *menu_data, struct menu_input *in, void *user_data)
+{
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    if (profile_has_freezer_rom()) machine_set_freezer_off(!machine_get_freezer_off());
+    return 0;
+}
+
+static void menu_print_fujinet(void *menu_data, void *user_data)
+{
+    (void)menu_data;
+    (void)user_data;
+    console_printf("FujiNet:%s",
+                   machine_fujinet_mode_str(machine_get_fujinet_mode()));
+}
+
+static int menu_act_fujinet(void *menu_data, struct menu_input *in, void *user_data)
+{
+    int mode = (int)machine_get_fujinet_mode();
+    (void)menu_data;
+    (void)user_data;
+
+    if (in->fire) {
+        mode = (mode + 1) % (FUJINET_MODE_MAX + 1);
+    } else {
+        mode += in->x;
+        if (mode < 0) mode = 0;
+        if (mode > FUJINET_MODE_MAX) mode = FUJINET_MODE_MAX;
+    }
+    machine_set_fujinet_mode((uint8_t)mode);
+    return 0;
+}
+
+static int menu_act_open_options(void *menu_data, struct menu_input *in, void *user_data)
+{
+    struct menu_entry entries[] = {
+        { menu_print_sound, { .val = 0 }, menu_act_sound,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { menu_print_vbxe, { .val = 0 }, menu_act_vbxe,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { menu_print_sio_fifo, { .val = 0 }, menu_act_sio_fifo,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { menu_print_turbo_freezer, { .val = 0 }, menu_act_turbo_freezer,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { menu_print_fujinet, { .val = 0 }, menu_act_fujinet,
+          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { 0, { .txt = 0 }, 0, 0 },
+        { 0, { .txt = "Exit" }, 0, MENU_FLAG_EXIT | MENU_FLAG_FINAL }
+    };
+    (void)menu_data;
+    (void)in;
+    (void)user_data;
+    (void)display_menu("Options", entries, 0, 0);
+    return 0;
+}
+
+/* =========================================================================
  * Settings menu (F12)
  * ========================================================================= */
 
@@ -606,31 +738,6 @@ static int menu_act_keyboard(void *menu_data, struct menu_input *in, void *user_
     (void)in;
     (void)user_data;
     machine_set_key_type(machine_get_key_type() ? KEY_TYPE_ISO : KEY_TYPE_ANSI);
-    return 0;
-}
-
-static void menu_print_fujinet(void *menu_data, void *user_data)
-{
-    (void)menu_data;
-    (void)user_data;
-    console_printf("FujiNet:%s",
-                   machine_fujinet_mode_str(machine_get_fujinet_mode()));
-}
-
-static int menu_act_fujinet(void *menu_data, struct menu_input *in, void *user_data)
-{
-    int mode = (int)machine_get_fujinet_mode();
-    (void)menu_data;
-    (void)user_data;
-
-    if (in->fire) {
-        mode = (mode + 1) % (FUJINET_MODE_MAX + 1);
-    } else {
-        mode += in->x;
-        if (mode < 0) mode = 0;
-        if (mode > FUJINET_MODE_MAX) mode = FUJINET_MODE_MAX;
-    }
-    machine_set_fujinet_mode((uint8_t)mode);
     return 0;
 }
 
@@ -847,8 +954,7 @@ int mainmenu_settings(void)
           MENU_FLAG_FIRE | MENU_FLAG_SD },
         { menu_print_keyboard, { .val = 0 }, menu_act_keyboard,
           MENU_FLAG_MOVE | MENU_FLAG_FIRE },
-        { menu_print_fujinet, { .val = 0 }, menu_act_fujinet,
-          MENU_FLAG_MOVE | MENU_FLAG_FIRE },
+        { 0, { .txt = "Options" }, menu_act_open_options, MENU_FLAG_FIRE },
         { 0, { .txt = 0 }, 0, 0 },
         { menu_print_video_mode, { .val = 0 }, menu_act_video_mode,
           MENU_FLAG_MOVE },
@@ -871,11 +977,16 @@ int mainmenu_settings(void)
         { menu_print_status, { .val = 0 }, 0, MENU_FLAG_FINAL }
     };
     struct settings_menu_data data;
+    uint16_t old_options = machine_core_options();
     memset(&data, 0, sizeof(data));
     data.exit_result = MAINMENU_RES_RESUME;
     settings_sync_video(&data);
     profile_invalidate_slot_cache();
 
     (void)display_menu("Settings", entries, menu_settings_hotkeys, &data);
+    /* Options or another profile: the Atari can't go on with other hardware. */
+    if (machine_core_options() != old_options) {
+        data.exit_result = MAINMENU_RES_COLD_REBOOT;
+    }
     return data.exit_result;
 }

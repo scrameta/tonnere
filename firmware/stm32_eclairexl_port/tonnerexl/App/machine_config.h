@@ -45,6 +45,16 @@ enum machine_fujinet_mode {
     FUJINET_MODE_MAX    = 2
 };
 
+/* Core options: 0 is the default for each, as in profiles saved before they
+ * were there. All but the freezer change the Atari's hardware, so the caller
+ * has to follow a change with a cold reboot. */
+enum machine_sound_mode {
+    SOUND_MODE_POKEYMAX = 0,
+    SOUND_MODE_STEREO   = 1,  /* just two POKEYs */
+    SOUND_MODE_MONO     = 2,  /* just one        */
+    SOUND_MODE_MAX      = 2
+};
+
 /* Reboot modes (matching reference reboot(cold)). */
 #define MACHINE_REBOOT_WARM     0   /* pulse reset only                      */
 #define MACHINE_REBOOT_COLD     1   /* clear base RAM + $D500 cart reset     */
@@ -108,7 +118,26 @@ uint8_t     machine_get_key_type(void);
 void        machine_set_key_type(uint8_t type);
 const char *machine_key_type_str(uint8_t type);
 
-/* Hardware freezer enable (CONTROL bit 2). */
+/* Core options (FPGA CORE_OPTIONS), and what the FPGA build has. */
+uint8_t     machine_get_sound_mode(void);
+void        machine_set_sound_mode(uint8_t mode);
+const char *machine_sound_mode_str(uint8_t mode);
+int         machine_get_vbxe_off(void);
+void        machine_set_vbxe_off(int off);
+int         machine_get_sio_fifo_off(void);
+void        machine_set_sio_fifo_off(int off);
+int         machine_has_pokeymax(void);
+int         machine_has_vbxe(void);
+int         machine_has_sio_fifo(void);
+/* All options that need a cold reboot, as one value to compare. */
+uint16_t    machine_core_options(void);
+
+/* The user's switch for the turbo freezer. */
+int  machine_get_freezer_off(void);
+void machine_set_freezer_off(int off);
+
+/* Hardware freezer enable (CONTROL bit 2): set once there is a freezer ROM.
+ * The getter is what the hardware should have, so 0 if the user turned it off. */
 int  machine_get_freezer_enable(void);
 void machine_set_freezer_enable(int on);
 

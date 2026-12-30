@@ -57,6 +57,7 @@ VIDEO_NAMES = {v: k.upper() for k, v in VIDEO_MODES.items()}
 
 KEY_TYPES = {"iso": 0, "ansi": 1}
 FUJINET_MODES = {"on": 0, "nodisk": 1, "off": 2}
+SOUND_MODES = {"pokeymax": 0, "stereo": 1, "mono": 2}
 SYSTEM_MODES = {"xl": 0, "xl/xe": 0, "xe": 0, "800": 1, "400/800": 1}
 RAM_XL_NAMES = {
     "64k": 0, "128k": 1, "320k_compy": 2, "320k(compy)": 2,
@@ -162,6 +163,10 @@ def build_profile_slot(cfg: dict, search_dirs: list[Path]) -> bytes:
     scanlines = 1 if cfg.get("scanlines", False) else 0
     csync = 1 if cfg.get("csync", False) else 0
     fujinet = max(0, min(2, parse_enum(cfg.get("fujinet"), FUJINET_MODES, 0, "fujinet")))
+    sound = max(0, min(2, parse_enum(cfg.get("sound"), SOUND_MODES, 0, "sound")))
+    vbxe_off = 0 if cfg.get("vbxe", True) else 1
+    sio_fifo_off = 0 if cfg.get("sio_fifo", True) else 1
+    freezer_off = 0 if cfg.get("freezer", True) else 1
 
     flags = 0
     basic_rom = b""
@@ -181,9 +186,10 @@ def build_profile_slot(cfg: dict, search_dirs: list[Path]) -> bytes:
         flags |= PROF_FLAG_HAS_OS
 
     settings = struct.pack(
-        "<11B5s",
+        "<15Bs",
         cpu_turbo, cpu_vblank, drive_turbo, a800, ram_sel, key_type,
-        video_mode, tv_pal, scanlines, csync, fujinet, b"\x00" * 5,
+        video_mode, tv_pal, scanlines, csync, fujinet,
+        sound, vbxe_off, sio_fifo_off, freezer_off, b"\x00",
     )
     os_nm = encode_name(os_name, 32)
     bas_nm = encode_name(basic_name, 32)
@@ -265,7 +271,7 @@ def verify_pack(path: Path) -> int:
         status = "OK" if calc == crc else f"BAD CRC (got {calc:#x} want {crc:#x})"
         if calc != crc:
             ok = False
-        vals = struct.unpack_from("<11B", s, 16)
+        vals = struct.unpack_from("<15B", s, 16)
         os_nm = s[32:64].split(b"\x00", 1)[0].decode("ascii", errors="replace")
         bas_nm = s[64:96].split(b"\x00", 1)[0].decode("ascii", errors="replace")
         print(
@@ -273,7 +279,8 @@ def verify_pack(path: Path) -> int:
             f"cpu={vals[0]}x{'(VB)' if vals[1] else ''} sys={'800' if vals[3] else 'XL'} "
             f"ram={vals[4]} kbd={'ANSI' if vals[5] else 'ISO'} "
             f"vid={VIDEO_NAMES.get(vals[6], vals[6])}/{'PAL' if vals[7] else 'NTSC'} "
-            f"fn={vals[10]} os={os_nm or '-'} basic={bas_nm or '-'} [{status}]"
+            f"fn={vals[10]} snd={vals[11]} vbxe={1 - vals[12]} fifo={1 - vals[13]} frz={1 - vals[14]} "
+            f"os={os_nm or '-'} basic={bas_nm or '-'} [{status}]"
         )
 
     # Sector 7 (0x08060000): Shared Freezer ROM
