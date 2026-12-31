@@ -137,6 +137,11 @@ void        machine_get_pokeymax_settings(uint32_t words[2]);
 void        machine_set_pokeymax_settings(const uint32_t words[2]);
 int         machine_pokeymax_is_default(void);
 
+/* The SIO FIFO as the menu shows and switches it: pokeycfg can store it as off
+ * too, and it is on only if neither has it off. */
+int         machine_sio_fifo_is_off(void);
+void        machine_switch_sio_fifo(int on);
+
 /* What needs a cold reboot when it changes: take it before, compare after. */
 struct machine_core_state {
     uint16_t options;

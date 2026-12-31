@@ -259,6 +259,9 @@ enum fpga_sio_index {
 #define CORE_FEAT_SIO_FIFO_BIT 2
 #define CORE_FEAT_PM_STORE_BIT 3      /* the PokeyMAX settings store */
 
+/* POKEYMAX_SET0: the SIO FIFO is off (pokeycfg: SIO FIFO). */
+#define POKEYMAX_SET_FIFO_OFF 0x40u
+
 /* CONSOLE_INJECT / CONSOLE_PHYS (same bit layout) */
 #define CONSOLE_START_BIT     0
 #define CONSOLE_SELECT_BIT    1

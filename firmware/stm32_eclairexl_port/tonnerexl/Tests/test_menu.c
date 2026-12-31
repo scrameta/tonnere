@@ -813,6 +813,39 @@ static void test_pokeymax_setup(void)
     CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_COLD_REBOOT);
     check_settings_regs(0u, 0u);
 
+    /* The FIFO turned off in pokeycfg is off in the menu too, and Fire there
+     * turns it on, without touching the other settings. */
+    static const struct menu_input fifo_evs[] = {
+        { 0, 6, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },
+        { 0, 3, 0, 0, 0 },
+        { 0, 0, 1, 0, 0 },  /* SIO FIFO */
+        { 0, 0, 0, 1, 0 },
+        { 0, 0, 0, 1, 0 },
+    };
+    atari_stores(0x04BC5071u, 0x1F003F22u);
+    CHECK(machine_sio_fifo_is_off());
+    machine_set_sound_mode(SOUND_MODE_STEREO);  /* the core ignores them */
+    CHECK(!machine_sio_fifo_is_off());
+    machine_set_sound_mode(SOUND_MODE_POKEYMAX);
+    run_events(fifo_evs, 6u);
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_COLD_REBOOT);
+    check_settings_regs(0x04BC5031u, 0x1F003F22u);
+    CHECK_EQ_U32(core_options_reg(), 0u);
+
+    /* Off again is the menu's own switch; on also when both have it off. */
+    run_events(fifo_evs, 6u);
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_COLD_REBOOT);
+    CHECK(machine_sio_fifo_is_off());
+    check_settings_regs(0x04BC5031u, 0x1F003F22u);
+    CHECK_EQ_U32(core_options_reg(), 0x08u);
+    atari_stores(0x04BC5071u, 0x1F003F22u);
+    run_events(fifo_evs, 6u);
+    CHECK_EQ_U32((unsigned)mainmenu_settings(), (unsigned)MAINMENU_RES_COLD_REBOOT);
+    CHECK(!machine_sio_fifo_is_off());
+    check_settings_regs(0x04BC5031u, 0x1F003F22u);
+    CHECK_EQ_U32(core_options_reg(), 0u);
+
     /* An FPGA build without the store keeps what the profile had. */
     words[0] = 0x11112222u; words[1] = 0x33334444u;
     machine_set_pokeymax_settings(words);
