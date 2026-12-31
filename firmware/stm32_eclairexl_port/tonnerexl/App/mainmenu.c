@@ -498,7 +498,7 @@ static void menu_print_sio_fifo(void *menu_data, void *user_data)
 {
     (void)menu_data;
     (void)user_data;
-    print_switch("SIO FIFO", machine_has_sio_fifo(), machine_get_sio_fifo_off());
+    print_switch("SIO FIFO", machine_has_sio_fifo(), machine_sio_fifo_is_off());
 }
 
 static int menu_act_sio_fifo(void *menu_data, struct menu_input *in, void *user_data)
@@ -506,7 +506,7 @@ static int menu_act_sio_fifo(void *menu_data, struct menu_input *in, void *user_
     (void)menu_data;
     (void)in;
     (void)user_data;
-    if (machine_has_sio_fifo()) machine_set_sio_fifo_off(!machine_get_sio_fifo_off());
+    if (machine_has_sio_fifo()) machine_switch_sio_fifo(machine_sio_fifo_is_off());
     return 0;
 }
 

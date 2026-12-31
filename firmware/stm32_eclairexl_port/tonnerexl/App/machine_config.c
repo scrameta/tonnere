@@ -481,6 +481,31 @@ int machine_pokeymax_is_default(void)
     return words[0] == 0u && words[1] == 0u;
 }
 
+/* The core only uses what pokeycfg stored with the sound on PokeyMAX. */
+static int pokeymax_fifo_off(void)
+{
+    uint32_t words[2];
+    if (s_cfg.sound_mode != SOUND_MODE_POKEYMAX || !machine_has_pokeymax_store()) return 0;
+    machine_get_pokeymax_settings(words);
+    return (words[0] & POKEYMAX_SET_FIFO_OFF) != 0u;
+}
+
+int machine_sio_fifo_is_off(void)
+{
+    return machine_get_sio_fifo_off() || pokeymax_fifo_off();
+}
+
+void machine_switch_sio_fifo(int on)
+{
+    if (on && pokeymax_fifo_off()) {
+        uint32_t words[2];
+        machine_get_pokeymax_settings(words);
+        words[0] &= ~POKEYMAX_SET_FIFO_OFF;
+        machine_set_pokeymax_settings(words);
+    }
+    machine_set_sio_fifo_off(!on);
+}
+
 void machine_get_core_state(struct machine_core_state *state)
 {
     state->options = (uint16_t)(s_cfg.sound_mode | (s_cfg.vbxe_off << 2) | (s_cfg.sio_fifo_off << 3));
