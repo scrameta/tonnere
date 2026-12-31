@@ -71,7 +71,7 @@ void profile_set_active(int profile);
 int  profile_slot_valid(int profile);
 void profile_invalidate_slot_cache(void);
 
-/* Human-readable summary of last loaded OS/ROM name for the F12 ROM: entry. */
+/* Human-readable summary of last loaded OS/ROM name for the F11 ROM: entry. */
 const char *profile_rom_name(void);
 int         profile_has_os_rom(void);
 int         profile_has_basic_rom(void);

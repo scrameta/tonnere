@@ -16,7 +16,7 @@ and profiles.c:
 
 The same 256 KB output file can be:
   1. Dropped onto the SD card (e.g. PROFILES.BIN) and flashed in-menu via
-     F12 -> Flash Pack (CRC32-verified per slot; blank slots preserve flash).
+     F11 -> Flash Pack (CRC32-verified per slot; blank slots preserve flash).
   2. Flashed directly to STM32 0x08040000 via ./flash_profiles (DFU) or ST-Link.
   3. Merged with firmware.bin (--merge-firmware) into a single 512 KB image.
 """

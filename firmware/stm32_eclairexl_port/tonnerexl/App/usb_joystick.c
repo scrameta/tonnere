@@ -42,15 +42,15 @@
  *   Start -> F6 (START), Back -> F7 (SELECT), X / LT / RT -> F8 (OPTION;
  *   LT/RT not while part of a reset combo),
  *   LB+RT / RB+R3 -> F9 (Warm Reset), LT+RT / LT+R3 -> F10 (Cold Boot),
- *   B (outside menu) -> F11 (Devices), Y / Guide -> F12 (Settings),
+ *   B (outside menu) -> F11 (Settings), Y / Guide -> F12 (Devices),
  *   L3+R3 -> Esc. */
 #define XBOX_HK_START   (1u << 0)  /* -> F6  (0x3F) Atari START   */
 #define XBOX_HK_BACK    (1u << 1)  /* -> F7  (0x40) Atari SELECT  */
 #define XBOX_HK_OPTION  (1u << 2)  /* -> F8  (0x41) Atari OPTION  */
 #define XBOX_HK_F9      (1u << 3)  /* -> F9  (0x42) Warm reset    */
 #define XBOX_HK_F10     (1u << 4)  /* -> F10 (0x43) Cold boot     */
-#define XBOX_HK_F11     (1u << 5)  /* -> F11 (0x44) Devices menu  */
-#define XBOX_HK_F12     (1u << 6)  /* -> F12 (0x45) Settings menu */
+#define XBOX_HK_F11     (1u << 5)  /* -> F11 (0x44) Settings menu */
+#define XBOX_HK_F12     (1u << 6)  /* -> F12 (0x45) Devices menu  */
 #define XBOX_HK_ESC     (1u << 7)  /* -> Esc (0x29) Escape        */
 
 #define HID_KEY_ESC     0x29u
@@ -639,7 +639,7 @@ void usb_joystick_xbox360_report(int slot, const uint8_t *buf, size_t len)
     /* Edge-triggered console & menu hotkeys matching EclaireXL handle_MCC():
      *   Start -> F6, Back -> F7, X / LT / RT -> F8 (Option, except LT/RT in a reset combo),
      *   LB+RT / RB+R3 -> F9 (Warm reset), LT+RT / LT+R3 -> F10 (Cold boot),
-     *   B -> F11 (opens Devices menu; inside any menu menu_hotkey() turns a
+     *   B -> F11 (opens Settings menu; inside any menu menu_hotkey() turns a
      *   rising edge into Escape without re-entering when held past close),
      *   Y / Guide -> F12, L3+R3 -> Esc. */
     uint8_t hk = 0;

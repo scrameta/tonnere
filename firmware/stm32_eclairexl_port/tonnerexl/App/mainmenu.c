@@ -1,5 +1,5 @@
 /*
- * mainmenu.c — EclaireXL Devices (F11), Debug, and Settings (F12) menus.
+ * mainmenu.c — EclaireXL Devices (F12), Debug, and Settings (F11) menus.
  */
 #include "mainmenu.h"
 
@@ -233,7 +233,7 @@ int mainmenu_debug(void)
 }
 
 /* =========================================================================
- * Devices menu (F11)
+ * Devices menu (F12)
  * ========================================================================= */
 
 struct devices_menu_data {
@@ -577,7 +577,7 @@ static int menu_act_open_options(void *menu_data, struct menu_input *in, void *u
 }
 
 /* =========================================================================
- * Settings menu (F12)
+ * Settings menu (F11)
  * ========================================================================= */
 
 struct settings_menu_data {

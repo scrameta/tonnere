@@ -1,5 +1,5 @@
 /*
- * mainmenu.h — EclaireXL Devices (F11), Debug, and Settings (F12) menus.
+ * mainmenu.h — EclaireXL Devices (F12), Debug, and Settings (F11) menus.
  *
  * Ported from firmware_eclairexl/a800/mainmenu.c onto console_text, menu.c,
  * fileselector.c, machine_config.c, and cartridge.c.
@@ -20,10 +20,10 @@ enum mainmenu_result {
     MAINMENU_RES_WARM_REBOOT = 2   /* warm reboot                            */
 };
 
-/* Run the F11 Devices menu (D1-D4, Cart .CAR, Debug, Cold Reboot). */
+/* Run the F12 Devices menu (D1-D4, Cart .CAR, Debug, Cold Reboot). */
 int mainmenu_devices(void);
 
-/* Run the F12 Settings menu (CPU turbo, Drive turbo, System/RAM, Video, Reboot). */
+/* Run the F11 Settings menu (CPU turbo, Drive turbo, System/RAM, Video, Reboot). */
 int mainmenu_settings(void);
 
 /* Run the Debug breakpoint submenu (also reachable from Devices -> Debug). */

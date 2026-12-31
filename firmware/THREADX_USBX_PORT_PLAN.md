@@ -250,7 +250,7 @@ round-trip tested through the real `menu_freezer_toggle()` wiring. Host suite
 bits, and the RTL "freezer" is a debug breakpoint (`freezer_debug_trigger.vhd`
 matches `FREEZE_ADDR` + optional data/RW, `CTRL.freezer-enable` arms it, and
 `freezer_state` is not readable over FSMC). Mark confirmed the real mechanism is
-the **keyboard**: EclaireXL uses **F11** (drive selection) and **F12** (settings),
+the **keyboard**: EclaireXL uses **F11** (settings) and **F12** (drive selection),
 and opening either menu is what freezes the machine — reference `actions()` is
 `pause -> freeze -> menu -> restore`. So `usb_keyboard_key_event()` consumes F11
 and F12 (the 800XL matrix has no function keys, so they are never injected) and
