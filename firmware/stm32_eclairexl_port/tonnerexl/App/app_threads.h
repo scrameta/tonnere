@@ -72,7 +72,7 @@ void menu_service_step(void);
  * never an ISR). 0 = ok; -1 = refused because the menu page does not hold the
  * core paused, or the copy failed (see freeze_last_error()). */
 int menu_freezer_toggle(void);
-/* F11 (which=1) / F12 (which=2) from the USB keyboard seam, pressed=1/0. These
+/* F11 (which=1, settings) / F12 (which=2, devices) from the USB keyboard seam, pressed=1/0. These
  * are menu keys and are consumed there, never injected into the Atari matrix. */
 void menu_hotkey(int which, int pressed);
 /* Non-zero while an interactive menu or file selector owns the screen/input. */

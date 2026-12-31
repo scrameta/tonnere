@@ -148,7 +148,7 @@ void usbin_service_step(void) {
  * what the reference's actions() did around every menu — pause, freeze, menu,
  * restore, unpause (or reboot if the menu asked for one).
  */
-static volatile int s_menu_request;  /* 0 none, 1 F11 devices, 2 F12 settings, 3 F10 cold boot */
+static volatile int s_menu_request;  /* 0 none, 1 F11 settings, 2 F12 devices, 3 F10 cold boot */
 static volatile int s_menu_active;   /* 1 while a menu/selector owns screen */
 static volatile int s_f10_held;      /* F10 (or Xbox LT+RT / LT+R3) still down */
 
@@ -234,9 +234,9 @@ static void menu_run(int request)
 
     s_menu_active = 1;
     if (request == 1) {
-        menu_res = mainmenu_devices();
-    } else {
         menu_res = mainmenu_settings();
+    } else {
+        menu_res = mainmenu_devices();
     }
     s_menu_active = 0;
 

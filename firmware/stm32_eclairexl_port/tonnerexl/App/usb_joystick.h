@@ -84,7 +84,7 @@ void usb_joystick_xbox360_report(int slot, const uint8_t *buf, size_t len);
  * triggered Xbox 360 console/menu hotkeys, and runs joystick_menu_poll(). */
 void usb_joystick_service(void);
 
-/* Rotation & inspection (for F11 "Rotate USB joysticks"). */
+/* Rotation & inspection (for F12 "Rotate USB joysticks"). */
 void     usb_joystick_rotate(void);
 unsigned usb_joystick_count(void);
 unsigned usb_joystick_rotation(void);

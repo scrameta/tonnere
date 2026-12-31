@@ -151,7 +151,7 @@ void usb_keyboard_key_event(uint8_t hid_usage, int pressed)
     log_printf("USB: hid_usage=%d pressed=%d\r\n", hid_usage, pressed);
 #endif
 
-    /* F10 (cold boot), F11 (devices menu), F12 (settings menu) are machine
+    /* F10 (cold boot), F11 (settings menu), F12 (devices menu) are machine
      * hotkeys, not Atari matrix keys — consume them here and hand off to the
      * menu thread. */
     if (hid_usage == HID_F10 || hid_usage == HID_F11 || hid_usage == HID_F12) {

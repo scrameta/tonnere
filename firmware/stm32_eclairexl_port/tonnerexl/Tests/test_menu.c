@@ -385,7 +385,7 @@ static void test_hotkey_freezes(void)
     for (int i = 0; i < 4; i++)
         CHECK_EQ_U32(fake_fpga_get_reg((enum fpga_reg_index)(REG_KBD0 + i)), kbd_before[i]);
 
-    /* F12 runs the settings menu: freeze -> DL -> menu -> restore -> diagnostic DL. */
+    /* So does the other key: freeze -> DL -> menu -> restore -> diagnostic DL. */
     static const int script_esc[SCRIPT_MAX][5] = {
         { 0, 0, 0, 1, 0 },
         { -1, 0, 0, 0, 0 },
@@ -419,6 +419,14 @@ static void test_hotkey_freezes(void)
     CHECK_EQ_U32(v, (uint8_t)(0x4ABC * 7 + 3)); /* RAM intact */
     CHECK(fpga_atari_read8(0xD301, &v) == FPGA_OK);
     CHECK_EQ_U32(v, 0xFD);                      /* PORTB restored */
+
+    /* The keys are the EclaireXL's: F12 was the devices menu, F11 is settings. */
+    CHECK(screen_has("Devices") && !screen_has("Settings"));
+    run_script(script_esc);
+    usb_keyboard_key_event(0x44, 1);
+    usb_keyboard_key_event(0x44, 0);
+    menu_service_step();
+    CHECK(screen_has("Settings") && !screen_has("Devices"));
 
     /* F10 cold-boot hotkey clears base RAM ($0000-$03FF) and leaves core unpaused. */
     CHECK(fpga_atari_write8(0x0080, 0xA5) == FPGA_OK);
@@ -1272,7 +1280,7 @@ static void test_profile_flash_pack(void)
     CHECK_EQ_U32((unsigned)profile_slot_valid(3), 1u);
     CHECK_EQ_U32((unsigned)profile_slot_valid(4), 0u);
 
-    /* F12 UI feedback: selecting empty Profile 4 and pressing Fire shows
+    /* F11 UI feedback: selecting empty Profile 4 and pressing Fire shows
      * "Profile:4 (empty)" and "Profile 4 is empty" on the menu screen. */
     profile_set_active(4);
     const struct menu_input empty_evs[] = {
