@@ -174,6 +174,7 @@ set_global_assignment -name VHDL_FILE pokeymax/ext_clock_enable.vhdl
 set_global_assignment -name VHDL_FILE pokeymax/mixer.vhdl
 set_global_assignment -name VHDL_FILE pokeymax/pokeymax_core.vhdl
 set_global_assignment -name VHDL_FILE pokeymax/tables.vhdl
+set_global_assignment -name VHDL_FILE pokeymax/version.vhdl
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_command_unit.vhd
 set_global_assignment -name VHDL_FILE pokeymax/AMY/amy1_core.vhd

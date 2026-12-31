@@ -1148,7 +1148,7 @@ PORTA_gen:
       sio_fifo => GENERIC_SIO_FIFO,
       audio_routing => GENERIC_AUDIO_ROUTING,
       pokeymax_settings_store => 1,
-      pokeymax_version => "TONNERE "
+      pokeymax_board => "TONNER"
     )
     PORT MAP (
       CLK => CLK,
