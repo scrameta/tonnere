@@ -1,7 +1,7 @@
 -- sram.vhdl testbench: async SRAM model with 0ns address setup/hold to WE checks,
--- DQ contention and data setup/hold checks, a core address that glitches for 12ns
--- after the request edge on writes, address/byte lanes skewed later than the IOE strobes,
--- and readback.
+-- DQ contention and data setup/hold checks, an mmu model whose address glitches after
+-- every edge, address/byte lanes skewed later than the IOE strobes, latency checks
+-- (posted writes 1 edge, reads 2, read straight after a write 3) and readback.
 -- ghdl -a --std=08 sram.vhdl sram_tb.vhd && ghdl -e --std=08 tb && ghdl -r --std=08 tb [-gaddr_skew_ns=N]
 library ieee; use ieee.std_logic_1164.all; use ieee.numeric_std.all;
 entity tb is generic (addr_skew_ns : natural := 6); end;
@@ -68,38 +68,73 @@ begin
   end process;
 
   stim: process
-    procedure access_cycle(addr : integer; w : std_logic; data : std_logic_vector(15 downto 0); wide : std_logic; expect : std_logic_vector(15 downto 0)) is
+    -- Emulates the mmu: a request is presented ~3ns after an edge (address glitches
+    -- after edges while the mmu changes state). A posted write sees complete in the
+    -- same cycle and the next access can follow in the next cycle. Otherwise the
+    -- request is captured and the mmu waits for complete. Counts edges per access.
+    procedure acc(addr : integer; w : std_logic; data : std_logic_vector(15 downto 0); wide : std_logic;
+                  expect : std_logic_vector(15 downto 0); cycles : integer) is
       variable a : std_logic_vector(18 downto 0);
+      variable n : integer := 0;
+      variable c : std_logic;
+      variable d : std_logic_vector(15 downto 0);
     begin
       a := std_logic_vector(to_unsigned(addr,19));
-      -- idle cycle: core presents address combinationally ~3ns after the edge
-      wait until rising_edge(clk); wait for 3 ns;
+      wait for 3 ns;
       address <= a; din <= data; wren <= w; w16 <= wide; request <= '1';
-      -- E0
-      wait until rising_edge(clk);
-      -- waiting state: request drops, address glitches for 12ns then returns
+      wait until falling_edge(clk); wait for T/2 - 1 ns;   -- just before the edge
+      c := complete;
+      wait until rising_edge(clk); n := 1;   -- request edge
       wait for 1 ns; request <= '0';
-      if w='1' then address <= std_logic_vector(to_unsigned(addr+77,19)); din <= x"DEAD"; end if;
-      wait for 11 ns; address <= a; din <= data;
-      -- E1: complete
-      wait until rising_edge(clk);
-      if complete /= '1' then report "complete missing" severity error; errors<=errors+1; end if;
-      if w='0' and dout /= expect then report "read mismatch at " & integer'image(addr) severity error; errors<=errors+1; end if;
-      -- next request's address appears right after E1
-      wait for 1 ns; address <= std_logic_vector(to_unsigned(addr+33,19)); wren <= '0';
+      -- mmu address after the edge: after a write it glitches (the mmu changes state
+      -- or moves on), which the SRAM must not see. A read holds its address.
+      if w = '1' then address <= std_logic_vector(to_unsigned(addr+77,19)); din <= x"DEAD"; end if;
+      if c = '0' then
+        wait for 11 ns; address <= a; din <= data;   -- now E+12ns
+        wait for T - 13 ns;                            -- E+T-1ns
+        loop
+          c := complete; d := dout;
+          wait until rising_edge(clk); n := n+1;
+          exit when c = '1';
+          if n > 6 then report "no complete at " & integer'image(addr) severity error; errors<=errors+1; exit; end if;
+          wait for T - 1 ns;
+        end loop;
+        if w='0' and d /= expect then report "read mismatch at " & integer'image(addr) severity error; errors<=errors+1; end if;
+        wait for 1 ns;
+      end if;
+      if n /= cycles then
+        report "access at " & integer'image(addr) & " took " & integer'image(n) & " edges, expected " & integer'image(cycles) severity error; errors<=errors+1;
+      end if;
+      wren <= '0';
     end procedure;
+    procedure idle is begin wait until rising_edge(clk); wait for 1 ns; end procedure;
+    function v(i : integer) return std_logic_vector is begin return std_logic_vector(to_unsigned(16#1100#*i+i,16)); end function;
   begin
     wait for 3*T; reset_n <= '1'; wait for 2*T;
-    for i in 0 to 15 loop
-      access_cycle(i*4, '1', std_logic_vector(to_unsigned(16#1100#*i+i,16)), '1', x"0000");
-    end loop;
-    for i in 0 to 15 loop
-      access_cycle(i*4, '0', x"0000", '1', std_logic_vector(to_unsigned(16#1100#*i+i,16)));
-    end loop;
-    -- byte write to odd address (upper lane), then read back
-    access_cycle(9, '1', x"00A5", '0', x"0000");
-    access_cycle(8, '0', x"0000", '1', x"A502");
-    access_cycle(9, '0', x"0000", '0', x"A5A5"); -- 8-bit read of odd byte: DOUT(7:0)=high byte
+    wait until rising_edge(clk); wait for 1 ns;
+    -- lone writes (idle cycle between), then reads with idle between
+    for i in 0 to 7 loop acc(i*4, '1', v(i), '1', x"0000", 1); idle; end loop;
+    for i in 0 to 7 loop acc(i*4, '0', x"0000", '1', v(i), 2); idle; end loop;
+    -- back-to-back writes, then back-to-back reads
+    for i in 8 to 15 loop acc(i*4, '1', v(i), '1', x"0000", 1); end loop;
+    idle;
+    for i in 8 to 15 loop acc(i*4, '0', x"0000", '1', v(i), 2); end loop;
+    -- read straight after a write waits one more cycle; then a read after a gap
+    acc(100, '1', x"BEEF", '1', x"0000", 1);
+    acc(100, '0', x"0000", '1', x"BEEF", 3);
+    acc(102, '1', x"CAFE", '1', x"0000", 1);
+    idle;
+    acc(102, '0', x"0000", '1', x"CAFE", 2);
+    -- write, write, read of the first (back to back)
+    acc(110, '1', x"1234", '1', x"0000", 1);
+    acc(112, '1', x"5678", '1', x"0000", 1);
+    acc(110, '0', x"0000", '1', x"1234", 3);
+    acc(112, '0', x"0000", '1', x"5678", 2);
+    -- byte write to the odd byte (upper lane), then read back
+    acc(9, '1', x"00A5", '0', x"0000", 1);
+    idle;
+    acc(8, '0', x"0000", '1', x"A502", 2);
+    acc(9, '0', x"0000", '0', x"A5A5", 2);
     wait for 3*T;
     report "DONE errors=" & integer'image(errors+errw+errc) severity note;
     done <= true; wait;
