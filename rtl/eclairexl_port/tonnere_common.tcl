@@ -156,6 +156,7 @@ set_global_assignment -name VHDL_FILE components/sdram_multiport.vhdl
 set_global_assignment -name VHDL_FILE components/sdram_cache_ram.vhdl
 set_global_assignment -name VHDL_FILE components/sdram_cache.vhdl
 set_global_assignment -name VHDL_FILE components/sdram_byte_port.vhdl
+set_global_assignment -name VHDL_FILE components/sdram_firmware_port.vhdl
 set_global_assignment -name VHDL_FILE components/sdram_atari.vhdl
 set_global_assignment -name VHDL_FILE components/syncreset_enable_divider.vhd
 set_global_assignment -name VHDL_FILE pokeymax/audiotypes.vhdl
@@ -294,8 +295,11 @@ set_global_assignment -name VHDL_FILE a8core/ram_banks.vhdl
 set_global_assignment -name VHDL_FILE a8core/freezer_area.vhdl
 set_global_assignment -name VHDL_FILE a8core/atari_map.vhdl
 set_global_assignment -name VHDL_FILE a8core/atari5200_map.vhdl
-set_global_assignment -name VHDL_FILE a8core/firmware_map.vhdl
-set_global_assignment -name VHDL_FILE a8core/dma_request.vhdl
+set_global_assignment -name VHDL_FILE a8core/firmware_address_pkg.vhdl
+set_global_assignment -name VHDL_FILE a8core/memory_access_pkg.vhdl
+set_global_assignment -name VHDL_FILE a8core/memory_share.vhdl
+set_global_assignment -name VHDL_FILE a8core/firmware_port.vhdl
+set_global_assignment -name VHDL_FILE a8core/memory_masters.vhdl
 set_global_assignment -name VHDL_FILE a8core/pbi_cycles.vhdl
 set_global_assignment -name VHDL_FILE a8core/memory_arbiter.vhdl
 set_global_assignment -name VHDL_FILE a8core/memory_data_select.vhdl

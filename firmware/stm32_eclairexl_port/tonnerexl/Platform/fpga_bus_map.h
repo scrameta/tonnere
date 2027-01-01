@@ -301,13 +301,15 @@ enum fpga_sio_index {
 /* Identity                                                            */
 /* ------------------------------------------------------------------ */
 #define FPGA_IFACE_MAGIC    0x584Cu   /* 'XL' — TODO(mark): finalise */
-/* IFACE_VERSION: 1 is the first complete interface. The firmware accepts any
+/* IFACE_VERSION: 1 is the first complete interface, 2 has SRAM2 and the ROM in
+ * their own blocks of the address map (1 had SRAM2 in SRAM1's block). The firmware accepts any
  * FPGA reporting a version in [MIN, MAX] and halts otherwise. Bump the RTL
- * generic (fsmc_adaptor 'version') on any register-layout change, then widen
+ * generic (fsmc_adaptor 'version') on any register-layout or
+ * address map change, then widen
  * or move this range to match what the firmware actually supports. */
-#define FPGA_IFACE_VERSION      0x0001u   /* version this firmware is written against */
-#define FPGA_IFACE_VERSION_MIN  0x0001u
-#define FPGA_IFACE_VERSION_MAX  0x0001u
+#define FPGA_IFACE_VERSION      0x0002u   /* version this firmware is written against */
+#define FPGA_IFACE_VERSION_MIN  0x0002u
+#define FPGA_IFACE_VERSION_MAX  0x0002u
 
 /* ------------------------------------------------------------------ */
 /* Firmware-side GPIO (from the board netlist / CubeMX pinlist).        */

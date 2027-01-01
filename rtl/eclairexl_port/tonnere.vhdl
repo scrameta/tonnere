@@ -43,6 +43,7 @@ use ieee.numeric_std.all;
 use IEEE.STD_LOGIC_MISC.all;    -- and_reduce (ANTIC_LIGHTPEN)
 
 library work;
+use work.firmware_address_pkg.all;
 
 entity tonnere is
   generic (
@@ -412,10 +413,7 @@ architecture vhdl of tonnere is
   signal ANTIC_LIGHTPEN : std_logic;
 
   -- PBI
-  SIGNAL PBI_WRITE_DATA : std_logic_vector(31 downto 0);
-  SIGNAL PBI_WIDTH_32BIT_ACCESS : std_logic;
-  SIGNAL PBI_WIDTH_16BIT_ACCESS : std_logic;
-  SIGNAL PBI_WIDTH_8BIT_ACCESS : std_logic;
+  SIGNAL PBI_WRITE_DATA : std_logic_vector(7 downto 0);
 
   -- INTERNAL ROM/RAM
   SIGNAL RAM_ADDR : STD_LOGIC_VECTOR(GENERIC_RAM_WIDTH-1 DOWNTO 0);
@@ -423,12 +421,15 @@ architecture vhdl of tonnere is
   SIGNAL RAM_REQUEST : STD_LOGIC;
   SIGNAL RAM_REQUEST_COMPLETE : STD_LOGIC;
   SIGNAL RAM_WRITE_ENABLE : STD_LOGIC;
+  SIGNAL RAM_WRITE_DATA : STD_LOGIC_VECTOR(15 DOWNTO 0);
+  SIGNAL RAM_WIDTH_16BIT : STD_LOGIC;
 
   SIGNAL ROM_ADDR : STD_LOGIC_VECTOR(21 DOWNTO 0);
   SIGNAL ROM_DO   : STD_LOGIC_VECTOR(7 DOWNTO 0);
   SIGNAL ROM_REQUEST : STD_LOGIC;
   SIGNAL ROM_REQUEST_COMPLETE : STD_LOGIC;
   SIGNAL ROM_WRITE_ENABLE : STD_LOGIC;
+  SIGNAL ROM_WRITE_DATA : STD_LOGIC_VECTOR(7 DOWNTO 0);
 
   -- SDRAM
   signal SDRAM_REQUEST : std_logic;
@@ -437,6 +438,16 @@ architecture vhdl of tonnere is
   signal SDRAM_WRITE_ENABLE : std_logic;
   signal SDRAM_ADDR : STD_LOGIC_VECTOR(22 DOWNTO 0);
   signal SDRAM_DO   : STD_LOGIC_VECTOR(31 DOWNTO 0);
+  signal SDRAM_WRITE_DATA : STD_LOGIC_VECTOR(31 DOWNTO 0);
+  signal SDRAM_WIDTH : STD_LOGIC_VECTOR(2 DOWNTO 0); -- 32, 16, 8 bits
+  -- The STM32's SDRAM accesses, only with GENERIC_NEW_SDRAM=1. Else they are in the core's
+  signal FIRMWARE_SDRAM_REQUEST      : std_logic;
+  signal FIRMWARE_SDRAM_READY        : std_logic;
+  signal FIRMWARE_SDRAM_WRITE_ENABLE : std_logic;
+  signal FIRMWARE_SDRAM_ADDR         : std_logic_vector(22 downto 0);
+  signal FIRMWARE_SDRAM_WRITE_DATA   : std_logic_vector(31 downto 0);
+  signal FIRMWARE_SDRAM_WIDTH        : std_logic_vector(2 downto 0);
+  signal FIRMWARE_SDRAM_READ_DATA    : std_logic_vector(31 downto 0);
   -- PokeyMAX's sample RAM, only with GENERIC_NEW_SDRAM=1. Else it is in the core's SDRAM
   signal SAMPLE_RAM_REQUEST      : std_logic;
   signal SAMPLE_RAM_READY        : std_logic;
@@ -497,7 +508,7 @@ architecture vhdl of tonnere is
   signal AUDIO_R_PCM : std_logic_vector(15 downto 0);
 
   -- dma/virtual drive
-  signal DMA_ADDR_FETCH : std_logic_vector(23 downto 0);
+  signal DMA_ADDR_FETCH : firmware_address_t;
   signal DMA_WRITE_DATA : std_logic_vector(31 downto 0);
   signal DMA_FETCH : std_logic;
   signal DMA_32BIT_WRITE_ENABLE : std_logic;
@@ -505,7 +516,8 @@ architecture vhdl of tonnere is
   signal DMA_8BIT_WRITE_ENABLE : std_logic;
   signal DMA_READ_ENABLE : std_logic;
   signal DMA_MEMORY_READY : std_logic;
-  signal SNOOP_DATA : std_logic_vector(31 downto 0);
+  signal DMA_MEMORY_DATA : std_logic_vector(31 downto 0);
+  signal SNOOP_DATA : std_logic_vector(7 downto 0);
   signal SNOOP_DATA_READY : std_logic;
 
   signal stm_pokey_enable : std_logic;
@@ -760,13 +772,15 @@ begin
   ---------------------------------------------------------------------------
   -- SDRAM  (32MB: W9825G6KH-6, or an AS4C16M16SA as in the schematic)
   -- Bank 0 is the core's 8MB, through a 4KB cache: what doesn't fit in SRAM2, as cartridges and
-  -- the RAM above 512K. The STM32 writes through the core too, so the cache sees that.
+  -- the RAM above 1088K.
   -- Bank 1 has PokeyMAX's sample RAM, on its own port.
+  -- The STM32 has its own port to bank 0, without the cache. The cache forgets what the STM32 writes.
   ---------------------------------------------------------------------------
   sdram_adaptor : entity work.sdram_atari
     GENERIC MAP (
       multiport        => GENERIC_NEW_SDRAM,
       sample_port      => GENERIC_SAMPLE,
+      firmware_port    => GENERIC_NEW_SDRAM,
       cache_bits       => 12,
       cache_registered => 1          -- 0 is a clock faster, with a longer path to the 6502
     )
@@ -777,12 +791,12 @@ begin
       READ_EN    => SDRAM_READ_ENABLE,
       WRITE_EN   => SDRAM_WRITE_ENABLE,
       REQUEST    => SDRAM_REQUEST,
-      BYTE_ACCESS     => PBI_WIDTH_8BIT_ACCESS,
-      WORD_ACCESS     => PBI_WIDTH_16BIT_ACCESS,
-      LONGWORD_ACCESS => PBI_WIDTH_32BIT_ACCESS,
+      BYTE_ACCESS     => SDRAM_WIDTH(0),
+      WORD_ACCESS     => SDRAM_WIDTH(1),
+      LONGWORD_ACCESS => SDRAM_WIDTH(2),
       REFRESH    => ANTIC_REFRESH,
       ADDRESS_IN => SDRAM_ADDR,
-      DATA_IN    => PBI_WRITE_DATA(31 downto 0),
+      DATA_IN    => SDRAM_WRITE_DATA,
       COMPLETE   => SDRAM_REQUEST_COMPLETE,
       DATA_OUT   => SDRAM_DO,
       SAMPLE_RAM_REQUEST      => SAMPLE_RAM_REQUEST,
@@ -791,6 +805,13 @@ begin
       SAMPLE_RAM_WRITE_DATA   => SAMPLE_RAM_WRITE_DATA,
       SAMPLE_RAM_READY        => SAMPLE_RAM_READY,
       SAMPLE_RAM_READ_DATA    => SAMPLE_RAM_READ_DATA,
+      FIRMWARE_SDRAM_REQUEST      => FIRMWARE_SDRAM_REQUEST,
+      FIRMWARE_SDRAM_WRITE_ENABLE => FIRMWARE_SDRAM_WRITE_ENABLE,
+      FIRMWARE_SDRAM_ADDR         => FIRMWARE_SDRAM_ADDR,
+      FIRMWARE_SDRAM_WRITE_DATA   => FIRMWARE_SDRAM_WRITE_DATA,
+      FIRMWARE_SDRAM_WIDTH        => FIRMWARE_SDRAM_WIDTH,
+      FIRMWARE_SDRAM_READY        => FIRMWARE_SDRAM_READY,
+      FIRMWARE_SDRAM_READ_DATA    => FIRMWARE_SDRAM_READ_DATA,
       reset_client_n => SDRAM_RESET_N,
       SDRAM_ADDR => SDRAM1_A,
       SDRAM_DQ   => SDRAM1_DQ,
@@ -822,13 +843,13 @@ begin
       reset_n => RESET_N,
       ROM_ADDR => ROM_ADDR,
       ROM_WR_ENABLE => ROM_WRITE_ENABLE,
-      ROM_DATA_IN => PBI_WRITE_DATA(7 downto 0),
+      ROM_DATA_IN => ROM_WRITE_DATA,
       ROM_REQUEST_COMPLETE => ROM_REQUEST_COMPLETE,
       ROM_REQUEST => ROM_REQUEST,
       ROM_DATA => ROM_DO,
       RAM_ADDR => RAM_ADDR(18 downto 0),
       RAM_WR_ENABLE => RAM_WRITE_ENABLE,
-      RAM_DATA_IN => PBI_WRITE_DATA(7 downto 0),
+      RAM_DATA_IN => RAM_WRITE_DATA(7 downto 0),
       RAM_REQUEST_COMPLETE => open,        -- external SRAM drives this
       RAM_REQUEST => RAM_REQUEST,
       RAM_DATA => open                     -- external SRAM drives RAM_DO
@@ -838,7 +859,7 @@ begin
   -- EXTERNAL RAM : atari main RAM -> SRAM2 (SRAM1 is VBXE's, below)
   -- SRAM2 is a 1M x 16 (2MB) part: 20-bit word address SRAM2_A(19:0). The core's RAM_ADDR
   -- is a byte address. It has the base 64K and all RAM banks up to the 1088K modes. Only
-  -- the 4MB Axlon mode goes on in SDRAM. The firmware sees all of it at 0x200000.
+  -- the 4MB Axlon mode goes on in SDRAM. The firmware sees all of it in its SRAM2 window.
   ---------------------------------------------------------------------------
   sram1 : entity work.sram
     GENERIC MAP (address_width => GENERIC_RAM_WIDTH)
@@ -848,9 +869,9 @@ begin
       clk_fast    => CLK224,           -- 4x CLK: places the write strobe mid-cycle
       reset_n     => RESET_N,
       request     => RAM_REQUEST,
-      width_16bit => PBI_WIDTH_16BIT_ACCESS,
+      width_16bit => RAM_WIDTH_16BIT,
       ADDRESS     => RAM_ADDR,
-      DIN         => PBI_WRITE_DATA(15 DOWNTO 0),
+      DIN         => RAM_WRITE_DATA,
       SRAM_DQ     => SRAM2_D,
       SRAM_CE_N   => SRAM2_CE_N,
       SRAM_OE_N   => SRAM2_OE_N,
@@ -979,7 +1000,7 @@ PORTA_gen:
       MMU_IO_INT => mmu_io_vbxe,
       COMPLETE => pbi_request_complete,
       MPD_N => MPD_N,
-      SNOOP_DATA_IN => snoop_data(7 downto 0),
+      SNOOP_DATA_IN => snoop_data,
       SNOOP_DATA_READY => snoop_data_ready,
       DATA_OUT => pbi_data,
       DEBUG => pbi_debug_data(24 downto 0),
@@ -1142,6 +1163,7 @@ PORTA_gen:
       sample => GENERIC_SAMPLE,
       copper => GENERIC_COPPER,
       sample_ram_port => GENERIC_NEW_SDRAM,
+      firmware_sdram_port => GENERIC_NEW_SDRAM,
       sample_ram_fast_bits => 11*GENERIC_COPPER, -- 2K in block RAM for the copper
       amy => GENERIC_AMY,
       sio_fifo => GENERIC_SIO_FIFO,
@@ -1199,9 +1221,6 @@ PORTA_gen:
       PBI_SNOOP_DATA => SNOOP_DATA,
       PBI_SNOOP_READY => SNOOP_DATA_READY,
       PBI_WRITE_DATA => PBI_WRITE_DATA,
-      PBI_WIDTH_8bit_ACCESS => PBI_WIDTH_8bit_ACCESS,
-      PBI_WIDTH_16bit_ACCESS => PBI_WIDTH_16bit_ACCESS,
-      PBI_WIDTH_32bit_ACCESS => PBI_WIDTH_32bit_ACCESS,
       PBI_ROM_DO => pbi_data,
       PBI_REQUEST => pbi_request,
       PBI_REQUEST_COMPLETE => pbi_request_complete,
@@ -1233,6 +1252,15 @@ PORTA_gen:
       SDRAM_WRITE_ENABLE => SDRAM_WRITE_ENABLE,
       SDRAM_ADDR => SDRAM_ADDR,
       SDRAM_DO => SDRAM_DO,
+      SDRAM_WRITE_DATA => SDRAM_WRITE_DATA,
+      SDRAM_WIDTH => SDRAM_WIDTH,
+      FIRMWARE_SDRAM_REQUEST => FIRMWARE_SDRAM_REQUEST,
+      FIRMWARE_SDRAM_WRITE_ENABLE => FIRMWARE_SDRAM_WRITE_ENABLE,
+      FIRMWARE_SDRAM_ADDR => FIRMWARE_SDRAM_ADDR,
+      FIRMWARE_SDRAM_WRITE_DATA => FIRMWARE_SDRAM_WRITE_DATA,
+      FIRMWARE_SDRAM_WIDTH => FIRMWARE_SDRAM_WIDTH,
+      FIRMWARE_SDRAM_READY => FIRMWARE_SDRAM_READY,
+      FIRMWARE_SDRAM_READ_DATA => FIRMWARE_SDRAM_READ_DATA,
       SAMPLE_RAM_REQUEST => SAMPLE_RAM_REQUEST,
       SAMPLE_RAM_ADDR => SAMPLE_RAM_ADDR,
       SAMPLE_RAM_WRITE_ENABLE => SAMPLE_RAM_WRITE_ENABLE,
@@ -1246,11 +1274,14 @@ PORTA_gen:
       RAM_REQUEST => RAM_REQUEST,
       RAM_REQUEST_COMPLETE => RAM_REQUEST_COMPLETE,
       RAM_WRITE_ENABLE => RAM_WRITE_ENABLE,
+      RAM_WRITE_DATA => RAM_WRITE_DATA,
+      RAM_WIDTH_16BIT => RAM_WIDTH_16BIT,
       ROM_ADDR => ROM_ADDR,
       ROM_DO => ROM_DO,
       ROM_REQUEST => ROM_REQUEST,
       ROM_REQUEST_COMPLETE => ROM_REQUEST_COMPLETE,
       ROM_WRITE_ENABLE => ROM_WRITE_ENABLE,
+      ROM_WRITE_DATA => ROM_WRITE_DATA,
       DMA_FETCH => dma_fetch,
       DMA_READ_ENABLE => dma_read_enable,
       DMA_32BIT_WRITE_ENABLE => dma_32bit_write_enable,
@@ -1259,6 +1290,7 @@ PORTA_gen:
       DMA_ADDR => dma_addr_fetch,
       DMA_WRITE_DATA => dma_write_data,
       MEMORY_READY_DMA => dma_memory_ready,
+      DMA_MEMORY_DATA => dma_memory_data,
       RAM_SELECT => ram_select,
       CART_EMULATION_SELECT => emulated_cartridge_select,
       PAL => PAL,
@@ -1309,7 +1341,7 @@ PORTA_gen:
 
   fsmc_adapt1 : entity work.fsmc_adaptor
     GENERIC MAP (
-      version => 1
+      version => 2
     )
     PORT MAP (
       CLK => CLK,
@@ -1323,7 +1355,7 @@ PORTA_gen:
       DMA_8BIT_WIDTH => dma_8bit_write_enable,
       DMA_READ_ENABLE => dma_read_enable,
       DMA_MEMORY_READY => dma_memory_ready,
-      DMA_MEMORY_DATA => snoop_data(15 downto 0),
+      DMA_MEMORY_DATA => dma_memory_data(15 downto 0),
 
       -- built-in Pokey / SIO to Atari -> potentially handled by Fujinet-alike on ESP32 instead later? Wire up STM so it can anyway.
       SIO_POKEY_ENABLE => stm_pokey_enable,

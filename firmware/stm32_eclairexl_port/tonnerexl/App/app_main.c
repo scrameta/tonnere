@@ -28,7 +28,7 @@
  * block, reads them back, reports pass/fail. Non-exhaustive by design.
  *
  * ext = 0x00 targets physical word 0 = base of SDRAM (spec §2.1).
- * Change TEST_EXT to point at SRAM1 (ext 0x20), SRAM2 (0x24), etc.
+ * Change TEST_EXT to point at SRAM2 (ext 0x24), block RAM (0x28), etc.
  * ------------------------------------------------------------------ */
 __attribute__((unused)) static void fpga_mem_test(uint8_t bank)
 {
@@ -147,13 +147,13 @@ UINT app_main(const app_config_t *cfg) {
     }
 
     ////const uint8_t  TEST_EXT   = 0x00;               /* -> SDRAM word 0 */
-    ////const uint8_t  TEST_EXT   = 0x20;               /* -> SRAM word 0 */
+    ////const uint8_t  TEST_EXT   = 0x24;               /* -> SRAM2 word 0 */
     //const uint8_t  TEST_EXT   = 0x28;               /* -> BLOCK RAM ? */
 /*    while (1)
     {
         fpga_mem_test(0x00);
         tx_thread_sleep(100);
-        fpga_mem_test(0x20);
+        fpga_mem_test(0x24);
         tx_thread_sleep(100);
         fpga_mem_test(0x28);
         tx_thread_sleep(100000);
