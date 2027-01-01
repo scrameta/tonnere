@@ -2027,6 +2027,17 @@
 				)
 			)
 		)
+		(property "LCSC Part #" "C5378731"
+			(at 157.48 95.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "1"
 			(uuid "d8df1381-3cdf-44d4-bed3-378df1321ac5")
 		)
@@ -2461,6 +2472,17 @@
 				)
 			)
 		)
+		(property "LCSC Part #" "C81598"
+			(at 132.08 93.98 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "2"
 			(uuid "8996ca01-2c49-456e-9b43-0d2f20e94323")
 		)
@@ -2857,6 +2879,17 @@
 			)
 		)
 		(property "JLCPCB Layer Override" ""
+			(at 179.07 95.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC Part #" "C1525"
 			(at 179.07 95.25 0)
 			(hide yes)
 			(show_name no)
