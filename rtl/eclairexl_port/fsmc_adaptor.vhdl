@@ -5,7 +5,7 @@ use ieee.std_logic_misc.all;   -- and_reduce
 
 entity fsmc_adaptor is
   generic (
-    version : integer := 1  -- IFACE_VERSION; 1 = first complete interface
+    version : integer := 2  -- IFACE_VERSION; 1 = first complete interface, 2 = the memories are where the address map says
   );
   port (
     CLK                     : in    std_logic;
@@ -13,7 +13,7 @@ entity fsmc_adaptor is
     RESET_N                 : in    std_logic;
 
     -- Atari core DMA/memory interface
-    DMA_ADDR_FETCH          : out   std_logic_vector(23 downto 0);
+    DMA_ADDR_FETCH          : out   std_logic_vector(30 downto 0);
     DMA_DATA_OUT            : out   std_logic_vector(15 downto 0);
     DMA_FETCH               : out   std_logic;
     DMA_16BIT_WIDTH         : out   std_logic;
@@ -150,15 +150,12 @@ architecture vhdl of fsmc_adaptor is
 
   -- Address conversion
   signal FPGA_ADDRESS         : std_logic_vector(29 downto 0);
-  signal LEGACY_FPGA_ADDRESS  : std_logic_vector(29 downto 0);
 
   -- Device selects
   signal DMA_SELECT  : std_logic;
   signal REG_SELECT  : std_logic;
   signal SIO_SELECT  : std_logic;
-  signal NO_SELECT   : std_logic;
   signal MEMORY_READY : std_logic;
-  signal ADDRESS_SHIFT : std_logic;
   
   -- Register file (CLK domain), _REG/_NEXT pairs
   signal CONTROL_REG,          CONTROL_NEXT          : std_logic_vector(5 downto 0);
@@ -206,7 +203,7 @@ architecture vhdl of fsmc_adaptor is
   signal IRQ_CLEAR        : std_logic_vector(4 downto 0);
 
   -- DMA (delayed for timing)
-  signal DMA_ADDR_FETCH_REG         , DMA_ADDR_FETCH_NEXT         : std_logic_vector(23 downto 0);
+  signal DMA_ADDR_FETCH_REG         , DMA_ADDR_FETCH_NEXT         : std_logic_vector(30 downto 0);
   signal DMA_DATA_OUT_REG           , DMA_DATA_OUT_NEXT           : std_logic_vector(15 downto 0);
   signal DMA_FETCH_REG              , DMA_FETCH_NEXT              : std_logic;
   signal DMA_16BIT_WIDTH_REG        , DMA_16BIT_WIDTH_NEXT        : std_logic;
@@ -479,61 +476,24 @@ begin
     end if;
   end process;
 
-  -- Convert from the FPGA adress to our legacy FPGA address and device selects
+  -- FPGA address map, in words. 64 blocks of 32MB (6 bits), and the last one is split into 8 slots
+  -- 0x00000000-0x07FFFFFF 256MB of SDRAM (8 blocks)
+  -- 0x08000000-0x08FFFFFF 32MB SRAM1 (1 block). VBXE's, not connected here
+  -- 0x09000000-0x09FFFFFF 32MB SRAM2 (1 block)
+  -- 0x0A000000-0x0AFFFFFF 32MB "ROM" (1 block)
+  -- Fixed window:
+  --   0x3F000000-0x3F00FFFF Atari window
+  --   0x3F060000-0x3F06FFFF SIO handler
+  --   0x3F070000-0x3F07FFFF Regs
+  -- SIO and the registers are here, all the rest is the core's: see firmware_address_pkg
   process(FPGA_ADDRESS)
   begin
-    ADDRESS_SHIFT <= '0';
     DMA_SELECT <= '1';
     REG_SELECT <= '0';
     SIO_SELECT <= '0';
-    NO_SELECT  <= '0';
 
-    LEGACY_FPGA_ADDRESS <= FPGA_ADDRESS;
-
-    -- Address maps in word space
-
-    -- FPGA address map (new):
-    -- Split into 64 BLOCKS (6 bits)
-    -- Last block is then split into 8 blocks (7 bits)
-    -- 0x00000000-0x07FFFFFF 256MB of SDRAM (8 blocks)
-    -- 0x08000000-0x08FFFFFF 32MB SRAM1 (1 block)
-    -- 0x09000000-0x09FFFFFF 32MB SRAM2 (1 block)
-    -- 0x0A000000-0x0AFFFFFF 32MB "ROM" (1 block)
-    -- Fixed window:
-    --   0x3F000000-0x3F00FFFF Atari window (shared block for next 3, further split 8 ways)
-    --   0x3F060000-0x3F06FFFF SIO handler
-    --   0x3F070000-0x3F07FFFF Regs
-
-    -- Legacy FPGA address map (old/temporary):
-    -- 0x000000 Atari
-    -- 0x100000 2MB of SRAM -> SRAM1
-    -- 0x200000 2MB of ROM -> redirected to block ram
-    -- 0x300000 2MB of ROM -> redirected to SRAM2? TODO
-    -- 0x400000 8MB of SDRAM
-
-    case FPGA_ADDRESS(29 downto 24) is
-    when 
-      "000000"|"000001"| "000010"|"000011" |
-      "000100"|"000101"| "000110"|"000111"
-      =>
-      LEGACY_FPGA_ADDRESS(22) <= '1';
-    when 
-      "001000"
-      =>
-      LEGACY_FPGA_ADDRESS(22 downto 20) <= "001";
-    when 
-      "001001"
-      =>
-      LEGACY_FPGA_ADDRESS(22 downto 19) <= "0110";
-    when 
-      "001010"
-      =>
-      LEGACY_FPGA_ADDRESS(22 downto 19) <= "0111";
-    when "111111" =>
+    if (FPGA_ADDRESS(29 downto 24) = "111111") then
       case FPGA_ADDRESS(18 downto 16) is
-      when "000" =>
-        -- Atari window
-        ADDRESS_SHIFT <= '1';
       when "110" =>
         DMA_SELECT <= '0';
         SIO_SELECT <= '1';
@@ -541,26 +501,12 @@ begin
         DMA_SELECT <= '0';
         REG_SELECT <= '1';
       when others =>
-        DMA_SELECT <= '0';
-        NO_SELECT <= '1';
       end case;
-    when others =>
-      DMA_SELECT <= '0';
-      NO_SELECT <= '1';
-    end case;
+    end if;
   end process;
-  
-  process(ADDRESS_SHIFT, LEGACY_FPGA_ADDRESS, ACTION_ADDR_L)
-  begin
-	  if (ADDRESS_SHIFT = '1') then
-		 DMA_ADDR_FETCH_NEXT(22 downto 0) <= LEGACY_FPGA_ADDRESS(22 downto 0);
-		 DMA_ADDR_FETCH_NEXT(23) <= '0';
-	  else
-		 DMA_ADDR_FETCH_NEXT(0) <= ACTION_ADDR_L;
-		 DMA_ADDR_FETCH_NEXT(23 downto 1) <= LEGACY_FPGA_ADDRESS(22 downto 0);
-	  end if;
-  end process;
-  
+
+  DMA_ADDR_FETCH_NEXT <= FPGA_ADDRESS & ACTION_ADDR_L; -- of a byte
+
   DMA_DATA_OUT_NEXT <= ACTION_FIFO_D;
   DMA_FETCH_NEXT <= DMA_SELECT and (ACTION_READ_ENABLE or ACTION_WRITE_ENABLE) and not MEMORY_READY;
   DMA_16BIT_WIDTH_NEXT <= ACTION_16BIT;
@@ -569,7 +515,7 @@ begin
 
   SIO_READ_READY_NEXT <= SIO_SELECT and ACTION_READ_ENABLE and not SIO_READ_READY_REG;
 
-  MEMORY_READY <= (DMA_MEMORY_READY and DMA_SELECT) or (SIO_SELECT and (ACTION_WRITE_ENABLE or SIO_READ_READY_REG)) or REG_SELECT or NO_SELECT;
+  MEMORY_READY <= (DMA_MEMORY_READY and DMA_SELECT) or (SIO_SELECT and (ACTION_WRITE_ENABLE or SIO_READ_READY_REG)) or REG_SELECT;
 
   process(MEMORY_READY, READ_READY_SLOW_REG, ACTION_READ_ENABLE)
   begin

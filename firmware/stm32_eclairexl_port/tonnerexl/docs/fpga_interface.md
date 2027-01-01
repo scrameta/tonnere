@@ -1,6 +1,6 @@
 # TonnereXL — STM32 ↔ FPGA interface contract
 
-**Version:** 1 (`IFACE_VERSION = 1`) · **STM32 side:** firmware `fpga_bus` HAL
+**Version:** 2 (`IFACE_VERSION = 2`) · **STM32 side:** firmware `fpga_bus` HAL
 (`Platform/fpga_bus_map.h`) · **FPGA side:** `rtl/eclairexl_port/fsmc_adaptor.vhdl`
 
 Contract between the STM32F407 firmware and the FPGA FSMC adaptor, describing
@@ -53,7 +53,7 @@ freeing `phys(18:16)` (a straight passthrough of FSMC A18:A16) to select the
 slot within the fixed region — the trigger bits and the slot-select bits are
 deliberately different, so they don't collide.
 
-| Physical word | Size (byte) | Block(s) `A29:A24` | Planned contents |
+| Physical word | Size (byte) | Block(s) `A29:A24` | Contents |
 | --- | --- | --- | --- |
 | `0x0000_0000 … 0x07FF_FFFF` | 256 MiB | `000000`–`000111` (8) | SDRAM |
 | `0x0800_0000 …` | 32 MiB | `001000` | SRAM1 |
@@ -62,20 +62,23 @@ deliberately different, so they don't collide.
 | … | | | (room to grow) |
 | `0x3F00_0000 … 0x3FFF_FFFF` | 32 MiB | `111111` (block 63) | **Fixed region**: Atari / SIO / registers (§2.3) |
 
-**What the RTL routes today.** The adaptor converts each physical block onto the
-Atari core's existing 24-bit DMA address map, so only part of each block is
-backed and the rest aliases:
+**What is behind each block.** The adaptor only takes out the SIO handler and the
+registers. All other addresses go to the core as they are, and the core looks for
+the memory there (`firmware_address_pkg` in the common repository). On Tonnere:
 
-| Block | Aperture EXT | Core DMA target | Backed by (Tonnere) |
+| Block | Aperture EXT | Backed by | Size |
 | --- | --- | --- | --- |
-| `000000`–`000111` | `0x00`–`0x1F` | SDRAM port, 8 MB (`phys(21:0)`; higher bits ignored) | SDRAM |
-| `001000` | `0x20`–`0x23` | RAM port (`RAM_ADDR`) | **SRAM2 chip** (Atari main RAM; SRAM1 is tied off) |
-| `001001`, `001010` | `0x24`–`0x2B` | ROM port (core ROM region) | core ROM |
+| `000000` | `0x00` | SDRAM | the first 8 MB |
+| `001000` | `0x20` | nothing: SRAM1 is VBXE's and is not connected to this bus | - |
+| `001001` | `0x24` | SRAM2 chip, the Atari's RAM | 2 MB |
+| `001010` | `0x28` | block RAM with the OS and BASIC, a byte at a time | 64 KB, repeated in the first 4 MB |
 | `111111` | n/a (fixed) | Atari window / SIO / registers | §2.3 |
-| any other | | `NO_SELECT` (writes ignored, reads undefined) | |
 
-So "SRAM1" in the planned map is the core's RAM path. On Tonnere that path
-drives the physical SRAM2 chip, and firmware clears Atari RAM via EXT `0x20`.
+Any other address has nothing behind it, and so has the rest of each block. Such an
+access completes at once: writes are ignored and reads are undefined.
+
+Version 1 had SRAM2 in SRAM1's block (EXT `0x20`) and the ROM in the blocks of both
+SRAM2 and the ROM, so the FPGA core and the firmware must be updated together.
 
 The STM32's 23 FSMC lines (16 MB reach) can't see 2 GiB directly, so the big RAM
 is reached through **banked apertures**. FSMC A22..A19 select the aperture; each
@@ -135,12 +138,11 @@ words wide (`A15..A0`). Physical addresses in the linear FPGA space:
 | `000` | Atari 64 KB window (16-bit word/byte, §8) | `0x3F00_0000` | A15:A0 | 64K words / 128 KB |
 | `110` | SIO handler (§7) | `0x3F06_0000` | A2:A0 | 6 words |
 | `111` | Register file (§3–§6) | `0x3F07_0000` | A5:A0 | 52 words |
-| others | reserved (NO_SELECT) | | — | — |
+| others | nothing there | | — | — |
 
-The device selects (`DMA_SELECT` / `SIO_SELECT` / `REG_SELECT` / `NO_SELECT`)
-are driven from this decode: the Atari-window slot goes to the RAM/DMA path,
-SIO and Registers to their handlers, and any other `A18:A16` in block 63 is
-`NO_SELECT`.
+The device selects (`DMA_SELECT` / `SIO_SELECT` / `REG_SELECT`) are driven from
+this decode: SIO and Registers go to their handlers, and all the rest to the core,
+where any `A18:A16` other than the Atari window's has nothing behind it.
 
 Slots are generously sized (64K words each) — the Atari window fills its slot
 (one 16-bit word per Atari byte address), while the SIO handler and register
@@ -232,7 +234,7 @@ Atari window: 64K halfwords, one per Atari byte address, within the fixed region
 ## 3. Register map
 
 ### Identity (R)
-`IFACE_MAGIC` (`0x584C`, final value open, §10), `IFACE_VERSION` (`0x0001`, see §9).
+`IFACE_MAGIC` (`0x584C`, final value open, §10), `IFACE_VERSION` (`0x0002`, see §9).
 
 ### Machine control (W)
 
@@ -610,7 +612,7 @@ read-modify-write and no spill into `a + 1`.
 Because every read of `FPGA_ATARI_WORD[a]` returns the cached register write in
 bits `[15:8]`, no separate mirror slot is required: `fpga_atari_mirror_read8(a)`
 and `fpga_atari_mirror_read()` simply return `(uint8_t)(FPGA_ATARI_WORD[a] >> 8)`.
-Fixed-region slot `001` is unallocated (`NO_SELECT`).
+Fixed-region slot `001` is unallocated.
 
 ## 9. Identity / version
 
@@ -624,13 +626,13 @@ Fixed-region slot `001` is unallocated (`NO_SELECT`).
 
 ```
 FPGA_IFACE_MAGIC       = 0x584C   /* final value open, §10 */
-FPGA_IFACE_VERSION     = 0x0001   /* 1 = first complete interface */
-FPGA_IFACE_VERSION_MIN = 0x0001
-FPGA_IFACE_VERSION_MAX = 0x0001
+FPGA_IFACE_VERSION     = 0x0002   /* 2 = SRAM2 and ROM in their own blocks */
+FPGA_IFACE_VERSION_MIN = 0x0002
+FPGA_IFACE_VERSION_MAX = 0x0002
 ```
 
-The RTL reports the `version` generic of `fsmc_adaptor` (default 1). On any
-register-layout change: bump the generic, then adjust the firmware range.
+The RTL reports the `version` generic of `fsmc_adaptor` (default 2). On any
+register-layout or address map change: bump the generic, then adjust the firmware range.
 
 ## 10. Open items
 

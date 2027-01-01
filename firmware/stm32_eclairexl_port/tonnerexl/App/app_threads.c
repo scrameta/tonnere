@@ -116,18 +116,15 @@ void tonnere_boot_core(void) {
     fpga_core_set_reset(0);
     machine_config_apply_all(0);    /* Si5351 already set to 576p PAL at startup */
 
-    /* Clear the RAM the 6502 boots from. ext 0x20 = FPGA block 8, which
-     * fsmc_adaptor maps to legacy 0x100000 (DMA byte addr 0x200000, bits
-     * 23..21 = "001"); the core's address_decoder sends that to its RAM port,
-     * which tonnere.vhdl wires to the SRAM2 chip. So this IS the Atari RAM,
-     * even though the adaptor comments call block 8 "SRAM1". (Block 9 / ext
-     * 0x24 lands in the flash/ROM region, not SRAM2.)
+    /* Clear the RAM the 6502 boots from. ext 0x24 = FPGA block 9 =
+     * the SRAM2 chip, which has the Atari's RAM. (SRAM1, block 8 / ext 0x20,
+     * is VBXE's and is not connected to this bus.)
      * Board-only: the aperture window is a raw FSMC pointer (0x60000000) that
      * doesn't exist on host, so guard it. */
 #if defined(FPGA_BUS_STM32)
     {
         log_puts("Cleaning SRAM\r\n");
-        fpga_aperture_set_ext(1, 0x20);
+        fpga_aperture_set_ext(1, 0x24);
         volatile uint16_t *win = FPGA_APERTURE1_ADDR;
         for (int addr = 0; addr < 65536; ++addr) win[addr] = 0;
         log_puts("Verifying SRAM\r\n");
