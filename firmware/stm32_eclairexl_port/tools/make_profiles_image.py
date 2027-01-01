@@ -64,7 +64,8 @@ RAM_XL_NAMES = {
     "320k_rambo": 3, "320k(rambo)": 3, "576k_compy": 4, "576k(compy)": 4,
     "576k_rambo": 5, "576k(rambo)": 5, "1mb": 6, "4mb": 7,
 }
-RAM_800_NAMES = {"8k": 0, "16k": 1, "32k": 2, "48k": 3, "52k": 4}
+RAM_800_NAMES = {"8k": 0, "16k": 1, "32k": 2, "48k": 3, "52k": 4,
+                 "4mb_axlon": 5, "4mb(axlon)": 5}
 
 
 def crc32_ieee(data: bytes) -> int:
@@ -151,7 +152,7 @@ def build_profile_slot(cfg: dict, search_dirs: list[Path]) -> bytes:
     drive_turbo = max(0, min(7, int(cfg.get("drive_turbo", 0))))
     a800 = parse_enum(cfg.get("system"), SYSTEM_MODES, 0, "system")
     ram_map = RAM_800_NAMES if a800 else RAM_XL_NAMES
-    ram_max = 4 if a800 else 7
+    ram_max = 5 if a800 else 7
     ram_sel = max(0, min(ram_max, parse_enum(cfg.get("ram"), ram_map, 0, "ram")))
     key_type = parse_enum(cfg.get("keyboard"), KEY_TYPES, 0, "keyboard")
     video_mode = max(0, min(6, parse_enum(cfg.get("video"), VIDEO_MODES, 3, "video")))

@@ -61,7 +61,8 @@ static const char *const k_ram_800[] = {
     "16K",
     "32K",
     "48K",
-    "52K"
+    "52K",
+    "4MB(Axlon)"
 };
 
 static const char *const k_system_name[] = {
