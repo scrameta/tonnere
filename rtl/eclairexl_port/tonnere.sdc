@@ -53,7 +53,7 @@ set_clock_groups -asynchronous \
 #
 # Read data: valid at the pin no later than 11.0ns after the edge that drops
 # OE (IOE-packed OE tco + tDOE 4.5ns + board), captured by the next edge.
-# SRAM2_A[19:18] and SRAM2_CE_N are tied constant and have no timing paths.
+# SRAM2_CE_N is tied constant and has no timing path.
 # ---------------------------------------------------------------------------
 set sram_clk [get_clocks {pll_atari1|altpll_component|auto_generated|pll1|clk[1]}]
 

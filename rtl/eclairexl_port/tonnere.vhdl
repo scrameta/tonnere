@@ -277,7 +277,8 @@ architecture vhdl of tonnere is
   ---------------------------------------------------------------------------
 
   constant GENERIC_INTERNAL_ROM : integer := 1;      -- 16k os+basic (block RAM)
-  constant GENERIC_INTERNAL_RAM : integer := 524288;      -- RAM is external SRAM2 now
+  constant GENERIC_RAM_WIDTH    : integer := 21;     -- SRAM2, 1M x 16: 2MB
+  constant GENERIC_INTERNAL_RAM : integer := 2**GENERIC_RAM_WIDTH; -- all RAM banks that fit are there, the others in SDRAM
   constant GENERIC_SID          : integer := 1;      -- PokeyMAX's two SIDs, needs cycle_length 32
   -- PokeyMAX: 1 to include, see atari800core
   constant GENERIC_QUAD          : integer := 1;
@@ -417,7 +418,7 @@ architecture vhdl of tonnere is
   SIGNAL PBI_WIDTH_8BIT_ACCESS : std_logic;
 
   -- INTERNAL ROM/RAM
-  SIGNAL RAM_ADDR : STD_LOGIC_VECTOR(18 DOWNTO 0);
+  SIGNAL RAM_ADDR : STD_LOGIC_VECTOR(GENERIC_RAM_WIDTH-1 DOWNTO 0);
   SIGNAL RAM_DO   : STD_LOGIC_VECTOR(15 DOWNTO 0);
   SIGNAL RAM_REQUEST : STD_LOGIC;
   SIGNAL RAM_REQUEST_COMPLETE : STD_LOGIC;
@@ -815,7 +816,7 @@ begin
   ---------------------------------------------------------------------------
   internalromram1 : entity work.internalromram
     GENERIC MAP ( internal_rom => GENERIC_INTERNAL_ROM,
-                  internal_ram => GENERIC_INTERNAL_RAM )
+                  internal_ram => 0 )
     PORT MAP (
       clock   => CLK,
       reset_n => RESET_N,
@@ -825,7 +826,7 @@ begin
       ROM_REQUEST_COMPLETE => ROM_REQUEST_COMPLETE,
       ROM_REQUEST => ROM_REQUEST,
       ROM_DATA => ROM_DO,
-      RAM_ADDR => RAM_ADDR,
+      RAM_ADDR => RAM_ADDR(18 downto 0),
       RAM_WR_ENABLE => RAM_WRITE_ENABLE,
       RAM_DATA_IN => PBI_WRITE_DATA(7 downto 0),
       RAM_REQUEST_COMPLETE => open,        -- external SRAM drives this
@@ -835,13 +836,12 @@ begin
 
   ---------------------------------------------------------------------------
   -- EXTERNAL RAM : atari main RAM -> SRAM2 (SRAM1 is VBXE's, below)
-  -- SRAM2 is a 512K x 16 (1MB) part: 19-bit word address SRAM2_A(18:0).
-  -- BUT the core's RAM_ADDR is 19-bit BYTE address (18:0) = 256K words = 512KB,
-  -- so only the low half of the chip is used. The wrapper emits an 18-bit word
-  -- address (RAM_ADDR(18:1)); SRAM2_A(18) is held low, SRAM2_A(19) is unused.
-  -- TODO(tonnere): to use the full 1MB, the core RAM port would need widening.
+  -- SRAM2 is a 1M x 16 (2MB) part: 20-bit word address SRAM2_A(19:0). The core's RAM_ADDR
+  -- is a byte address. It has the base 64K and all RAM banks up to the 1088K modes. Only
+  -- the 4MB Axlon mode goes on in SDRAM. The firmware sees all of it at 0x200000.
   ---------------------------------------------------------------------------
   sram1 : entity work.sram
+    GENERIC MAP (address_width => GENERIC_RAM_WIDTH)
     PORT MAP (
       WREN        => RAM_WRITE_ENABLE,
       clk         => CLK,
@@ -859,10 +859,8 @@ begin
       SRAM_UB_N   => SRAM2_UB_N,
       complete    => RAM_REQUEST_COMPLETE,
       DOUT        => RAM_DO,
-      SRAM_ADDR   => SRAM2_A(17 downto 0)
+      SRAM_ADDR   => SRAM2_A
     );
-  SRAM2_A(18) <= '0';                      -- core addresses only 256K words
-  SRAM2_A(19) <= '0';                      -- spare (512Kx16 part)
 
   ---------------------------------------------------------------------------
   -- VBXE RAM -> SRAM1. 512KB, so half of the chip.
@@ -1136,6 +1134,7 @@ PORTA_gen:
       palette => 1, -- RGB out
       enable_vbxe => GENERIC_VBXE,
       internal_ram => GENERIC_INTERNAL_RAM,
+      ram_address_width => GENERIC_RAM_WIDTH,
       freezer_debug => 1,
       sid => GENERIC_SID,
       quad => GENERIC_QUAD,

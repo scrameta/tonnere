@@ -289,6 +289,16 @@ set_global_assignment -name VHDL_FILE a8core/freezer_logic.vhd
 set_global_assignment -name VHDL_FILE a8core/atari800core.vhd
 set_global_assignment -name VHDL_FILE a8core/freezer_debug_trigger.vhd
 set_global_assignment -name VHDL_FILE a8core/address_decoder.vhdl
+set_global_assignment -name VHDL_FILE a8core/address_decoder_pkg.vhdl
+set_global_assignment -name VHDL_FILE a8core/ram_banks.vhdl
+set_global_assignment -name VHDL_FILE a8core/freezer_area.vhdl
+set_global_assignment -name VHDL_FILE a8core/atari_map.vhdl
+set_global_assignment -name VHDL_FILE a8core/atari5200_map.vhdl
+set_global_assignment -name VHDL_FILE a8core/firmware_map.vhdl
+set_global_assignment -name VHDL_FILE a8core/dma_request.vhdl
+set_global_assignment -name VHDL_FILE a8core/pbi_cycles.vhdl
+set_global_assignment -name VHDL_FILE a8core/memory_arbiter.vhdl
+set_global_assignment -name VHDL_FILE a8core/memory_data_select.vhdl
 set_global_assignment -name VHDL_FILE components/ps2_keyboard.vhdl
 set_global_assignment -name VHDL_FILE components/delay_line.vhdl
 set_global_assignment -name VHDL_FILE components/complete_address_decoder.vhdl

@@ -10,9 +10,13 @@ USE ieee.std_logic_1164.all;
 USE ieee.numeric_std.all;
 
 ENTITY sram IS
+GENERIC
+(
+	address_width : integer := 19 -- in bytes: 19=512K
+);
 PORT 
 ( 
-	ADDRESS : IN STD_LOGIC_VECTOR(18 DOWNTO 0);
+	ADDRESS : IN STD_LOGIC_VECTOR(address_width-1 DOWNTO 0);
 	DIN : IN STD_LOGIC_vector(15 downto 0);
 	WREN : IN STD_LOGIC;
 	
@@ -25,7 +29,7 @@ PORT
 	width_16bit : in std_logic;
 	
 	-- SRAM interface
-	SRAM_ADDR: OUT STD_LOGIC_VECTOR(17 downto 0);
+	SRAM_ADDR: OUT STD_LOGIC_VECTOR(address_width-2 downto 0);
 	SRAM_CE_N: OUT STD_LOGIC;
 	SRAM_OE_N: OUT STD_LOGIC;
 	SRAM_WE_N: OUT STD_LOGIC;
@@ -73,7 +77,7 @@ ARCHITECTURE registered_write OF sram IS
 	signal write_reg : std_logic;
 	signal oe_n_reg : std_logic;
 	signal data_reg : std_logic_vector(15 downto 0);
-	signal wr_addr_reg : std_logic_vector(17 downto 0);
+	signal wr_addr_reg : std_logic_vector(address_width-2 downto 0);
 	signal wr_lb_n_reg : std_logic;
 	signal wr_ub_n_reg : std_logic;
 	signal toggle_reg : std_logic;
@@ -121,7 +125,7 @@ BEGIN
 			oe_n_reg <= (request and wren) or write_reg;
 
 			if (request = '1') then
-				wr_addr_reg <= address(18 downto 1);
+				wr_addr_reg <= address(address_width-1 downto 1);
 				wr_lb_n_reg <= lb_n;
 				wr_ub_n_reg <= ub_n;
 				if (width_16bit = '1') then
@@ -175,7 +179,7 @@ BEGIN
 
 	-- output
 	wr_sel <= write_reg or wr_sel_fast_reg;
-	SRAM_ADDR <= wr_addr_reg when wr_sel = '1' else address(18 downto 1);
+	SRAM_ADDR <= wr_addr_reg when wr_sel = '1' else address(address_width-1 downto 1);
 	SRAM_LB_N <= wr_lb_n_reg when wr_sel = '1' else lb_n;
 	SRAM_UB_N <= wr_ub_n_reg when wr_sel = '1' else ub_n;
 	SRAM_CE_N <= '0';
