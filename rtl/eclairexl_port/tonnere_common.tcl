@@ -299,6 +299,8 @@ set_global_assignment -name VHDL_FILE a8core/dma_request.vhdl
 set_global_assignment -name VHDL_FILE a8core/pbi_cycles.vhdl
 set_global_assignment -name VHDL_FILE a8core/memory_arbiter.vhdl
 set_global_assignment -name VHDL_FILE a8core/memory_data_select.vhdl
+set_global_assignment -name VHDL_FILE a8core/sdram_address.vhdl
+set_global_assignment -name VHDL_FILE a8core/vbxe_hide.vhdl
 set_global_assignment -name VHDL_FILE components/ps2_keyboard.vhdl
 set_global_assignment -name VHDL_FILE components/delay_line.vhdl
 set_global_assignment -name VHDL_FILE components/complete_address_decoder.vhdl
