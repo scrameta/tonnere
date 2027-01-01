@@ -1230,7 +1230,7 @@
 				)
 			)
 		)
-		(property "JLCPCB Part #" "C41430893"
+		(property "LCSC Part #" "C41430893"
 			(at 127 97.79 0)
 			(hide yes)
 			(show_name no)
@@ -1241,7 +1241,7 @@
 				)
 			)
 		)
-		(property "JLCPCB Rotation Offset" ""
+		(property "FT Layer Override" "Bottom"
 			(at 127 97.79 0)
 			(hide yes)
 			(show_name no)
@@ -1252,7 +1252,7 @@
 				)
 			)
 		)
-		(property "JLCPCB Position Offset" "0.635,3.81"
+		(property "FT Rotation Offset" "0"
 			(at 127 97.79 0)
 			(hide yes)
 			(show_name no)
@@ -1263,7 +1263,7 @@
 				)
 			)
 		)
-		(property "JLCPCB Layer Override" "B.Cu"
+		(property "FT Position Offset" "0.635,3.81"
 			(at 127 97.79 0)
 			(hide yes)
 			(show_name no)
@@ -1994,40 +1994,29 @@
 				)
 			)
 		)
-		(property "JLCPCB Part #" "C5378731"
-			(at 157.48 95.25 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Position Offset" ""
-			(at 157.48 95.25 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Layer Override" ""
-			(at 157.48 95.25 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
 		(property "LCSC Part #" "C5378731"
+			(at 157.48 95.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "FT Layer Override" "Bottom"
+			(at 157.48 95.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "FT Position Offset" ""
 			(at 157.48 95.25 0)
 			(hide yes)
 			(show_name no)
@@ -2428,50 +2417,6 @@
 				)
 			)
 		)
-		(property "JLCPCB Part #" "C81598"
-			(at 132.08 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Rotation Offset" ""
-			(at 132.08 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Position Offset" ""
-			(at 132.08 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Layer Override" ""
-			(at 132.08 93.98 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
 		(property "LCSC Part #" "C81598"
 			(at 132.08 93.98 90)
 			(hide yes)
@@ -2845,51 +2790,18 @@
 				)
 			)
 		)
-		(property "JLCPCB Part #" "C1525"
-			(at 179.07 95.25 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Rotation Offset" ""
-			(at 179.07 95.25 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Position Offset" ""
-			(at 179.07 95.25 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "JLCPCB Layer Override" ""
-			(at 179.07 95.25 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
 		(property "LCSC Part #" "C1525"
+			(at 179.07 95.25 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Basic" "Basic"
 			(at 179.07 95.25 0)
 			(hide yes)
 			(show_name no)

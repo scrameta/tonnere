@@ -611,7 +611,7 @@
       "plot": "",
       "pos_files": "./Production/",
       "specctra_dsn": "",
-      "step": "",
+      "step": "MegaXE-keyboard-ISO.kicad_pro.step",
       "svg": "",
       "vrml": ""
     },
@@ -652,6 +652,12 @@
         },
         {
           "group_by": false,
+          "label": "LCSC Part #",
+          "name": "LCSC Part #",
+          "show": true
+        },
+        {
+          "group_by": false,
           "label": "Qty",
           "name": "${QUANTITY}",
           "show": true
@@ -688,20 +694,26 @@
         },
         {
           "group_by": false,
-          "label": "FT Origin",
-          "name": "FT Origin",
-          "show": false
-        },
-        {
-          "group_by": false,
           "label": "FT Rotation Offset",
           "name": "FT Rotation Offset",
           "show": true
         },
         {
           "group_by": false,
-          "label": "LCSC Part #",
-          "name": "LCSC Part #",
+          "label": "FT Position Offset",
+          "name": "FT Position Offset",
+          "show": true
+        },
+        {
+          "group_by": false,
+          "label": "FT Layer Override",
+          "name": "FT Layer Override",
+          "show": true
+        },
+        {
+          "group_by": false,
+          "label": "FT Origin",
+          "name": "FT Origin",
           "show": true
         },
         {
@@ -718,45 +730,9 @@
         },
         {
           "group_by": false,
-          "label": "FT Position Offset",
-          "name": "FT Position Offset",
-          "show": true
-        },
-        {
-          "group_by": false,
           "label": "Basic",
           "name": "Basic",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "FT Layer Override",
-          "name": "FT Layer Override",
           "show": true
-        },
-        {
-          "group_by": false,
-          "label": "JLCPCB Part #",
-          "name": "JLCPCB Part #",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "JLCPCB Rotation Offset",
-          "name": "JLCPCB Rotation Offset",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "JLCPCB Layer Override",
-          "name": "JLCPCB Layer Override",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "JLCPCB Position Offset",
-          "name": "JLCPCB Position Offset",
-          "show": false
         }
       ],
       "filter_string": "",

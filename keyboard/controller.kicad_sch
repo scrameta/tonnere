@@ -11947,6 +11947,17 @@
 				)
 			)
 		)
+		(property "Basic" "Basic"
+			(at 59.69 31.75 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
 		(pin "1"
 			(uuid "1add5421-37c0-453d-8d3a-95938f15131f")
 		)
